@@ -20,6 +20,16 @@
 		expandedArticles = next;
 	}
 
+	// Keep the feed and "show boring" filters when changing page
+	function pageHref(page: number): string {
+		const params = new URLSearchParams();
+		if (data.feedFilter) params.set('feed', data.feedFilter);
+		if (data.showBoring) params.set('boring', '1');
+		if (page > 1) params.set('page', String(page));
+		const query = params.toString();
+		return query ? `?${query}` : '/';
+	}
+
 	function buildUrl(params: Record<string, string | null>): string {
 		const url = new URL(window.location.href);
 		for (const [key, value] of Object.entries(params)) {
@@ -145,8 +155,8 @@
 		{/each}
 	</div>
 	<div class="pagination">
-		{#if data.page > 1}<a href="?feed={data.feedFilter || ''}&page={data.page - 1}">Previous</a>{/if}
-		{#if data.groups.length === 20}<a href="?feed={data.feedFilter || ''}&page={data.page + 1}">Next</a>{/if}
+		{#if data.page > 1}<a href={pageHref(data.page - 1)}>Previous</a>{/if}
+		{#if data.hasNext}<a href={pageHref(data.page + 1)}>Next</a>{/if}
 	</div>
 {/if}
 
