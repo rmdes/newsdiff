@@ -2,7 +2,7 @@ import { createBot, text, link, Image, type Session } from "@fedify/botkit";
 import { RedisKvStore, RedisMessageQueue } from "@fedify/redis";
 import Redis from "ioredis";
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 // Lazy-initialized bot instance (avoid connecting to Redis at import time)
@@ -31,8 +31,24 @@ interface BotProfile {
 	fields: BotProfileField[];
 }
 
+function profilePath(): string {
+	return join(process.env.BOT_CONFIG_DIR || '/app/data/config', 'bot-profile.json');
+}
+
+// The bot HTTP server and the web app are separate processes (separate
+// containers in the Docker stack) that share only the config directory, so the
+// profile file's mtime is how the server learns the profile was edited.
+let _profileMtime = 0;
+
+function profileMtime(): number {
+	try {
+		return statSync(profilePath()).mtimeMs;
+	} catch {
+		return 0; // no profile saved yet — defaults apply
+	}
+}
+
 function loadProfileSync(): BotProfile {
-	const configDir = process.env.BOT_CONFIG_DIR || '/app/data/config';
 	const defaults: BotProfile = {
 		username: process.env.BOT_USERNAME || 'bot',
 		displayName: process.env.BOT_NAME || 'NewsDiff Bot',
@@ -43,7 +59,7 @@ function loadProfileSync(): BotProfile {
 	};
 
 	try {
-		const data = readFileSync(join(configDir, 'bot-profile.json'), 'utf-8');
+		const data = readFileSync(profilePath(), 'utf-8');
 		return { ...defaults, ...JSON.parse(data) };
 	} catch {
 		return defaults;
@@ -51,7 +67,11 @@ function loadProfileSync(): BotProfile {
 }
 
 function getBot() {
-	if (_bot) return _bot;
+	const mtime = profileMtime();
+	if (_bot && mtime === _profileMtime) return _bot;
+	// ponytail: a profile edit builds a fresh bot and leaves the old one's Redis
+	// connections open. Fine for rare admin edits; close them if that changes.
+	_profileMtime = mtime;
 
 	const profile = loadProfileSync();
 	const origin = process.env.BOT_ORIGIN || process.env.ORIGIN || "https://localhost";
