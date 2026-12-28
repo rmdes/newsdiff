@@ -2,6 +2,10 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const USER_AGENT = 'NewsDiff/0.1 (+https://github.com/rmdes/newsdiff; WebSub subscriber)';
 
+export function newHubSecret(): string {
+	return randomBytes(32).toString('hex');
+}
+
 /**
  * Subscribe to a WebSub hub for a feed.
  * Returns the secret used for HMAC verification of content delivery.
@@ -11,8 +15,10 @@ export async function subscribeToHub(params: {
 	feedUrl: string;
 	callbackUrl: string;
 	leaseSeconds?: number;
+	/** Secret to (re)use; a fresh one is generated when omitted. */
+	secret?: string;
 }): Promise<{ secret: string }> {
-	const secret = randomBytes(32).toString('hex');
+	const secret = params.secret ?? newHubSecret();
 
 	const body = new URLSearchParams({
 		'hub.mode': 'subscribe',

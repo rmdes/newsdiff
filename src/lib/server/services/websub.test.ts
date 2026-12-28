@@ -55,6 +55,24 @@ describe('subscribeToHub', () => {
 	});
 });
 
+describe('subscribeToHub secret handling', () => {
+	it('sends and returns a caller-supplied secret instead of minting a new one', async () => {
+		const fetchSpy = vi.fn().mockResolvedValue(new Response(null, { status: 202 }));
+		vi.stubGlobal('fetch', fetchSpy);
+
+		const result = await subscribeToHub({
+			hubUrl: 'https://hub.example.com/hub',
+			feedUrl: 'https://example.com/feed.xml',
+			callbackUrl: 'https://diff.example.com/api/websub/1',
+			secret: 'existing-secret'
+		});
+
+		expect(result.secret).toBe('existing-secret');
+		expect(fetchSpy.mock.calls[0][1].body).toContain('hub.secret=existing-secret');
+		vi.unstubAllGlobals();
+	});
+});
+
 describe('verifyHubSignature', () => {
 	const secret = 'a'.repeat(64);
 	const body = Buffer.from('<rss><channel><title>Feed</title></channel></rss>');

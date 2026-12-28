@@ -7,7 +7,7 @@ import { fetchAndParseFeed } from '../services/feed-parser';
 import { extractArticle, computeHash, LIVE_BLOG_SNAPSHOT_MS } from '../services/extractor';
 import { evaluateChange } from '../services/differ';
 import { archiveUrl, isArchiveEnabled } from '../services/archive';
-import { subscribeToHub, needsHubSubscription, HUB_RENEW_BEFORE_MS } from '../services/websub';
+import { subscribeToHub, needsHubSubscription, newHubSecret, HUB_RENEW_BEFORE_MS } from '../services/websub';
 
 export interface FeedPollJobData {
 	feedId: number;
@@ -192,21 +192,23 @@ async function pollFeed(job: Job<FeedPollJobData>) {
 		};
 
 		// WebSub: subscribe to a newly advertised hub, or renew a lease about to expire
-		if (needsHubSubscription(feed, hubUrl)) {
-			try {
-				// Written BEFORE the request so the hub's verification callback (which
-				// records the real expiry) always lands after it. For a renewal the hub
-				// never confirms, this doubles as a retry throttle: one attempt per day.
-				await db
-					.update(feeds)
-					.set({ hubLeaseExpiry: new Date(Date.now() + 2 * HUB_RENEW_BEFORE_MS) })
-					.where(eq(feeds.id, feedId));
+		if (hubUrl && needsHubSubscription(feed, hubUrl)) {
+			// A renewal keeps its secret, so pushes the hub signs before it has
+			// processed the renewal still verify. Only a different hub gets a new one.
+			const secret = hubUrl === feed.hubUrl && feed.hubSecret ? feed.hubSecret : newHubSecret();
 
+			// Everything is stored BEFORE asking: hubs may confirm (and even push)
+			// before the request returns. The provisional expiry is what the
+			// confirmation callback checks for, and if the hub never confirms it
+			// doubles as a retry throttle — one attempt per day.
+			await db
+				.update(feeds)
+				.set({ hubUrl, hubSecret: secret, hubLeaseExpiry: new Date(Date.now() + 2 * HUB_RENEW_BEFORE_MS) })
+				.where(eq(feeds.id, feedId));
+
+			try {
 				const origin = process.env.ORIGIN || process.env.BOT_ORIGIN || '';
-				const callbackUrl = `${origin}/api/websub/${feedId}`;
-				const { secret } = await subscribeToHub({ hubUrl: hubUrl!, feedUrl, callbackUrl });
-				feedUpdates.hubUrl = hubUrl;
-				feedUpdates.hubSecret = secret;
+				await subscribeToHub({ hubUrl, feedUrl, callbackUrl: `${origin}/api/websub/${feedId}`, secret });
 				console.log(`WebSub: subscribed feed ${feedId} (${feed.name}) to hub ${hubUrl}`);
 			} catch (err: any) {
 				console.warn(`WebSub: failed to subscribe feed ${feedId}: ${err.message}`);
