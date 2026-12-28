@@ -319,6 +319,31 @@ describe('isBoring — real edits that look like timestamps', () => {
 		expect(Date.now() - start).toBeLessThan(2000);
 	});
 
+	it.each([
+		['The summit will be held on March 24 in Paris.', 'The summit will be held on March 31 in Paris.'],
+		['The vote is scheduled for 3:10 PM on Tuesday, officials said.', 'The vote is scheduled for 4:30 PM on Tuesday, officials said.'],
+		['Applications must arrive by 2026-03-26 at the latest.', 'Applications must arrive by 2026-04-26 at the latest.'],
+		['The deadline is March 24.', 'The deadline is March 31.'],
+		['He was arrested on 12 June 2024 and charged a week later.', 'He was arrested on 19 June 2024 and charged a week later.'],
+		['Mayor 5 districts backed the plan.', 'Mayor 7 districts backed the plan.']
+	])('does NOT hide a date or time edited inside a sentence: %j -> %j', (oldText, newText) => {
+		expect(isBoring(oldText, newText)).toBe(false);
+		expect(isBoring(`${pad}\n\n${oldText}`, `${pad}\n\n${newText}`)).toBe(false);
+	});
+
+	it.each([
+		['15:10 Ukraine and Saudi Arabia agreed a deal.', '15:42 Ukraine and Saudi Arabia agreed a deal.'],
+		['24 March 2026', '25 March 2026'],
+		['Ukraine and Saudi Arabia agreed a deal — 12:39 GMT+1', 'Ukraine and Saudi Arabia agreed a deal — 14:02 GMT+1'],
+		['March 24, 2026 at 3:10 PM EST', 'March 25, 2026 at 9:00 AM EST'],
+		['Published: 2026-03-26 09:00 UTC', 'Updated: 2026-03-27 11:30 UTC'],
+		['By Jane Doe | March 24, 2026 | 5 min read', 'By Jane Doe | March 25, 2026 | 6 min read'],
+		['Friday 27 March 2026', 'Saturday 28 March 2026']
+	])('still treats a stamp at the edge of a line as noise: %j -> %j', (oldLine, newLine) => {
+		expect(isBoring(`Body text.\n\n${oldLine}`, `Body text.\n\n${newLine}`)).toBe(true);
+		expect(isBoring(`${pad}\n\n${oldLine}\n\nMore body.`, `${pad}\n\n${newLine}\n\nMore body.`)).toBe(true);
+	});
+
 	it('still treats engagement counters as noise', () => {
 		expect(isBoring(`${pad}\n\n1,204 comments`, `${pad}\n\n1,310 comments`)).toBe(true);
 	});

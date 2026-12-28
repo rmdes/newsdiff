@@ -33,11 +33,27 @@ function normalizeWhitespace(s: string): string {
 	return s.replace(/\s+/g, ' ').trim();
 }
 
-const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\w*';
+const MONTH =
+	'(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
 const UNIT = '(?:hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|weeks?|months?)';
 const ABBREV_UNIT = '(?:mo|s|m|h|d|w|y)';
 const LABEL = '[•·\\-–—]?\\s{0,2}\\b(?:last\\s{1,2})?(?:updated|published|posted|modified)\\b\\s{0,2}:?\\s{0,2}';
 const WEEKDAY = '(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day';
+
+// One absolute date/time token, and a run of them ("27/03/2026 - 12:39 GMT+1",
+// "March 27, 2026 at 3:10 PM").
+const DATE_TOKEN =
+	'\\b(?:' +
+	[
+		'\\d{4}-\\d{2}-\\d{2}',
+		'\\d{1,2}/\\d{1,2}/\\d{2,4}',
+		'\\d{1,2}:\\d{2}(?:\\s?(?:AM|PM))?',
+		`(?:${WEEKDAY},?\\s{1,2})?${MONTH}\\s{1,2}\\d{1,2}(?:,?\\s{0,2}\\d{4})?`,
+		`(?:${WEEKDAY},?\\s{1,2})?\\d{1,2}\\s{1,2}${MONTH}(?:\\s{1,2}\\d{4})?`,
+		'(?:GMT|UTC|EST|CST|MST|PST|CET|CEST|BST|IST|JST|KST|AEST|AEDT)(?:[+-]\\d{1,4})?'
+	].join('|') +
+	')\\b';
+const DATE_RUN = `${DATE_TOKEN}(?:[\\s,\\-–—•·|]{0,4}(?:(?:at|on)\\s{1,2})?${DATE_TOKEN})*`;
 
 // Relative time: "8 HRS ago", "an hour ago", "3 min. ago", "5-min read",
 // "2 hours and 5 mins ago". The ago/read suffix is REQUIRED — a bare
@@ -48,17 +64,14 @@ const RELATIVE_TIME = new RegExp(
 );
 
 // "Updated"/"Published" etc. used as a timestamp LABEL: only when something
-// time-shaped follows. Strips the label (and a weekday) alone — never the rest
-// of the sentence — so "Updated guidance says X" and "posted 5 videos" stay
-// intact and edits after a stamp stay visible.
+// time-shaped follows. The label (and a weekday) is swapped for a marker, never
+// the rest of the sentence — so "Updated guidance says X" and "posted 5 videos"
+// stay intact and edits after a stamp stay visible.
+const LABEL_MARK = '\u0001';
 const STAMP_LABEL = new RegExp(
 	`${LABEL}(?:(?:on|at)\\s{1,2})?(?:${WEEKDAY},?\\s{1,2})?(?=` +
 		[
-			'(?:at\\s{1,2})?\\d{1,2}:\\d{2}',
-			'\\d{4}-\\d{2}-\\d{2}',
-			'\\d{1,2}/\\d{1,2}/\\d{2,4}',
-			`\\d{1,2}\\s{1,2}${MONTH}`,
-			`${MONTH}\\s{1,2}\\d`,
+			`(?:at\\s{1,2})?${DATE_TOKEN}`,
 			`(?:\\d{1,4}|an?)\\s{0,2}-?\\s{0,2}${UNIT}\\b`,
 			`\\d{1,4}\\s?${ABBREV_UNIT}\\s{1,2}(?:ago|old)\\b`,
 			'today\\b',
@@ -74,16 +87,25 @@ const STAMP_LABEL = new RegExp(
 // its segment: "Updated 3h" yes, "posted 5m in profit" no.
 const LABELED_ABBREV = new RegExp(`${LABEL}\\d{1,4}\\s?${ABBREV_UNIT}\\b(?=\\s{0,2}(?:$|[•·|]))`, 'gim');
 
-// ponytail: bare clock times and calendar dates are still stripped anywhere in
-// the text, so an edit that ONLY changes "3:10 PM" or "March 24" in prose reads
-// as noise — as does one that only changes a relative "N days ago". Narrowing
-// that needs position awareness (stamp lines vs body).
+// Absolute dates and clock times count as timestamps only where stamps live:
+// right after a label, at the very start or end of a line, or between byline
+// separators. Inside a sentence
+// ("held on March 24 in Paris", "The deadline is March 24.") they are content.
+const DATE_AFTER_LABEL = new RegExp(`${LABEL_MARK}\\s{0,2}(?:(?:at|on)\\s{1,2})?${DATE_RUN}`, 'gi');
+const DATE_AT_LINE_START = new RegExp(`^[ \\t]*(?:[•·|\\-–—][ \\t]*)?${DATE_RUN}`, 'gim');
+const DATE_AT_LINE_END = new RegExp(`[\\s,\\-–—•·|]{0,3}(?:\\b(?:at|on)\\s{1,2})?${DATE_RUN}[ \\t|•·]{0,4}$`, 'gim');
+// …or fenced off by separators, as in a byline: "By Jane Doe | March 24, 2026 | …"
+const DATE_BETWEEN_SEPARATORS = new RegExp(`[|•·] ?${DATE_RUN} ?(?=[|•·])`, 'gi');
+
+// ponytail: position is a heuristic. A sentence that opens with a date, or a
+// line that ends on one without closing punctuation, still reads as a stamp;
+// so does an edit that only changes a relative "N days ago".
 function stripTime(s: string): string {
 	return s
 		// Collapse runs of horizontal whitespace so the bounded quantifiers below hold.
 		.replace(/[ \t]+/g, ' ')
 		.replace(LABELED_ABBREV, ' ')
-		.replace(STAMP_LABEL, ' ')
+		.replace(STAMP_LABEL, LABEL_MARK)
 		.replace(RELATIVE_TIME, '')
 		.replace(/\b(?:just now|moments ago)\b/gi, '')
 		// Abbreviated relative times ("16m ago", "2h ago", "1d ago") — ago/old required
@@ -91,18 +113,11 @@ function stripTime(s: string): string {
 		// Engagement counters on a line of their own: "123 views", "1,204 comments".
 		// Inline figures ("sold 1,000 shares") are real content.
 		.replace(/^ ?\d[\d.,]{0,15} ?[km]? ?(?:views?|comments?|shares?|likes?|replies|reactions?) ?$/gim, '')
-		// Absolute times: "12:34", "at 3:10 PM"
-		.replace(/(?:\bat )?\b\d{1,2}:\d{2} ?(AM|PM)?\b/gi, '')
-		// ISO dates
-		.replace(/\b\d{4}-\d{2}-\d{2}\b/g, '')
-		// European/US dates
-		.replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, '')
-		// "Mar 24", "March 24, 2026"
-		.replace(new RegExp(`\\b${MONTH}\\s{1,2}\\d{1,2}(?:,?\\s{0,2}\\d{4})?\\b`, 'gi'), '')
-		// "24 March 2026"
-		.replace(new RegExp(`\\b\\d{1,2}\\s{1,2}${MONTH}(?:\\s{1,2}\\d{4})?\\b`, 'gi'), '')
-		// Timezone tokens
-		.replace(/\b(?:GMT|UTC|EST|CST|MST|PST|CET|CEST|BST|IST|JST|KST|AEST|AEDT)[+-]?\d{0,4}\b/gi, '');
+		.replace(DATE_AFTER_LABEL, ' ')
+		.replace(DATE_BETWEEN_SEPARATORS, '')
+		.replace(DATE_AT_LINE_START, '')
+		.replace(DATE_AT_LINE_END, '')
+		.replaceAll(LABEL_MARK, ' ');
 }
 
 /** Normalize for change comparison: collapse whitespace AND strip timestamps. */
