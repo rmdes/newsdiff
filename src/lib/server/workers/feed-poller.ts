@@ -36,7 +36,11 @@ async function fetchWithUA(url: string): Promise<Response> {
 	}
 }
 
-async function processArticle(articleUrl: string, feed: typeof feeds.$inferSelect) {
+/**
+ * Fetch one article, store a new version if its content changed, record the
+ * diff and queue syndication. Shared by the poller and the WebSub push handler.
+ */
+export async function processArticle(articleUrl: string, feed: typeof feeds.$inferSelect) {
 	const response = await fetchWithUA(articleUrl);
 	if (!response.ok) return;
 

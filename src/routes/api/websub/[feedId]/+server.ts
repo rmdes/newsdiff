@@ -1,11 +1,10 @@
 import type { RequestHandler } from './$types';
 import { error } from '@sveltejs/kit';
 import { db } from '$lib/server/db';
-import { feeds, articles, versions, diffs } from '$lib/server/db/schema';
-import { eq, desc } from 'drizzle-orm';
+import { feeds } from '$lib/server/db/schema';
+import { eq } from 'drizzle-orm';
 import { parseFeedItems } from '$lib/server/services/feed-parser';
-import { extractArticle, computeHash, LIVE_BLOG_SNAPSHOT_MS } from '$lib/server/services/extractor';
-import { evaluateChange } from '$lib/server/services/differ';
+import { processArticle } from '$lib/server/workers/feed-poller';
 import { verifyHubSignature } from '$lib/server/services/websub';
 
 /**
@@ -75,11 +74,11 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	// Parse the pushed feed content
 	const items = await parseFeedItems(body);
 
-	// Process each article (same logic as feed-poller but triggered by push)
+	// Process each article exactly as the poller does
 	let processed = 0;
 	for (const item of items) {
 		try {
-			await processArticlePush(item.url, feed);
+			await processArticle(item.url, feed);
 			processed++;
 		} catch (err: any) {
 			console.error(`WebSub: failed to process ${item.url}: ${err.message}`);
@@ -90,118 +89,3 @@ export const POST: RequestHandler = async ({ params, request }) => {
 
 	return new Response('ok', { status: 200 });
 };
-
-/**
- * Process a single article from a WebSub push.
- * Mirrors the logic in feed-poller.ts processArticle().
- */
-async function processArticlePush(articleUrl: string, feed: typeof feeds.$inferSelect) {
-	const response = await fetch(articleUrl, {
-		headers: {
-			'User-Agent': 'NewsDiff/0.1 (+https://github.com/rmdes/newsdiff)',
-			'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-		},
-		signal: AbortSignal.timeout(15000),
-		redirect: 'follow'
-	});
-
-	if (!response.ok) return;
-
-	const contentLength = Number(response.headers.get('content-length') || 0);
-	if (contentLength > 10 * 1024 * 1024) return;
-	const html = await response.text();
-	if (html.length > 10 * 1024 * 1024) return;
-
-	const finalUrl = response.url || articleUrl;
-	const extracted = await extractArticle(html, finalUrl);
-	if (!extracted) return;
-
-	const contentHash = computeHash(extracted.content);
-
-	const [article] = await db
-		.insert(articles)
-		.values({ feedId: feed.id, url: finalUrl, isLiveBlog: extracted.isLiveBlog })
-		.onConflictDoUpdate({
-			target: articles.url,
-			set: { lastCheckedAt: new Date(), ...(extracted.isLiveBlog ? { isLiveBlog: true } : {}) }
-		})
-		.returning();
-
-	const [latestVersion] = await db
-		.select()
-		.from(versions)
-		.where(eq(versions.articleId, article.id))
-		.orderBy(desc(versions.versionNumber))
-		.limit(1);
-
-	await db
-		.update(articles)
-		.set({ lastCheckedAt: new Date(), checkCount: article.checkCount + 1 })
-		.where(eq(articles.id, article.id));
-
-	if (latestVersion && latestVersion.contentHash === contentHash) return;
-
-	if (
-		extracted.isLiveBlog &&
-		latestVersion &&
-		Date.now() - latestVersion.createdAt.getTime() < LIVE_BLOG_SNAPSHOT_MS
-	) {
-		return;
-	}
-
-	const versionNumber = latestVersion ? latestVersion.versionNumber + 1 : 1;
-
-	const [newVersion] = await db
-		.insert(versions)
-		.values({
-			articleId: article.id,
-			title: extracted.title,
-			byline: extracted.byline,
-			contentText: extracted.content,
-			contentHash,
-			versionNumber
-		})
-		.onConflictDoNothing({ target: [versions.articleId, versions.versionNumber] })
-		.returning();
-
-	// Lost a race with a concurrent poll/push that already inserted this version.
-	if (!newVersion) return;
-
-	if (latestVersion) {
-		const change = evaluateChange(
-			latestVersion.title,
-			latestVersion.contentText,
-			extracted.title,
-			extracted.content,
-			{ siteName: feed.siteName, ignoreTitleChanges: feed.ignoreTitleChanges, isLiveBlog: extracted.isLiveBlog }
-		);
-
-		const [newDiff] = await db
-			.insert(diffs)
-			.values({
-				articleId: article.id,
-				oldVersionId: latestVersion.id,
-				newVersionId: newVersion.id,
-				titleChanged: change.titleChanged,
-				contentChanged: change.contentChanged,
-				diffHtml: change.diffHtml,
-				charsAdded: change.charsAdded,
-				charsRemoved: change.charsRemoved,
-				isBoring: change.isBoring
-			})
-			.returning();
-
-		await db.update(articles).set({ lastChangedAt: new Date() }).where(eq(articles.id, article.id));
-
-		if (feed.syndicate && !change.isBoring) {
-			const { createQueues } = await import('$lib/server/workers/queues');
-			const { syndicateQueue } = createQueues();
-			await syndicateQueue.add(`syndicate-diff-${newDiff.id}`, { diffId: newDiff.id }, {
-				attempts: 3,
-				backoff: { type: 'exponential', delay: 5000 }
-			});
-		}
-
-		console.log(`WebSub: diff ${newDiff.id} created for "${extracted.title}" (${change.isBoring ? 'boring' : 'non-boring'})`);
-	}
-}
