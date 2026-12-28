@@ -7,6 +7,7 @@ import { fetchAndParseFeed } from '../services/feed-parser';
 import { extractArticle, computeHash, LIVE_BLOG_SNAPSHOT_MS } from '../services/extractor';
 import { evaluateChange } from '../services/differ';
 import { archiveUrl, isArchiveEnabled } from '../services/archive';
+import { findArticlesDueForRecheck, QUIET_CATCH_UP_MS } from '../services/recheck';
 import { subscribeToHub, needsHubSubscription, newHubSecret, HUB_RENEW_BEFORE_MS } from '../services/websub';
 
 export interface FeedPollJobData {
@@ -41,7 +42,12 @@ async function fetchWithUA(url: string): Promise<Response> {
  * Fetch one article, store a new version if its content changed, record the
  * diff and queue syndication. Shared by the poller and the WebSub push handler.
  */
-export async function processArticle(articleUrl: string, feed: typeof feeds.$inferSelect) {
+export async function processArticle(
+	articleUrl: string,
+	feed: typeof feeds.$inferSelect,
+	options: { syndicate?: boolean } = {}
+) {
+	const maySyndicate = options.syndicate ?? true;
 	const response = await fetchWithUA(articleUrl);
 	if (!response.ok) return;
 
@@ -161,13 +167,34 @@ export async function processArticle(articleUrl: string, feed: typeof feeds.$inf
 			.where(eq(articles.id, article.id));
 
 		// Queue syndication only if this feed broadcasts and the diff is interesting
-		if (feed.syndicate && !change.isBoring) {
+		if (maySyndicate && feed.syndicate && !change.isBoring) {
 			const { createQueues } = await import('./queues');
 			const { syndicateQueue } = createQueues();
 			await syndicateQueue.add(`syndicate-diff-${newDiff.id}`, { diffId: newDiff.id }, {
 				attempts: 3,
 				backoff: { type: 'exponential', delay: 5000 }
 			});
+		}
+	}
+}
+
+/**
+ * Re-check a few articles that have dropped out of the feed (see services/recheck).
+ */
+export async function recheckOffFeedArticles(feed: typeof feeds.$inferSelect) {
+	const due = await findArticlesDueForRecheck(feed.id);
+
+	for (const article of due) {
+		const silentFor = article.lastCheckedAt ? Date.now() - article.lastCheckedAt.getTime() : Infinity;
+
+		// Stamp first: a page that now 404s, redirects elsewhere or fails to
+		// extract must not come back as "due" on every single poll.
+		await db.update(articles).set({ lastCheckedAt: new Date() }).where(eq(articles.id, article.id));
+
+		try {
+			await processArticle(article.url, feed, { syndicate: silentFor <= QUIET_CATCH_UP_MS });
+		} catch (err: any) {
+			console.error(`Failed to re-check article ${article.url}: ${err.message || err}`);
 		}
 	}
 }
@@ -227,6 +254,8 @@ async function pollFeed(job: Job<FeedPollJobData>) {
 				console.error(`Failed to process article ${item.url}: ${err.message || err}`);
 			}
 		}
+
+		await recheckOffFeedArticles(feed);
 
 		if (articleErrors > 0) {
 			console.log(`Feed ${feed.name}: ${items.length - articleErrors}/${items.length} articles processed (${articleErrors} failed)`);
