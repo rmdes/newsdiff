@@ -33,108 +33,134 @@ function normalizeWhitespace(s: string): string {
 	return s.replace(/\s+/g, ' ').trim();
 }
 
-const MONTH =
-	'(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
-const UNIT = '(?:hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|weeks?|months?)';
-const ABBREV_UNIT = '(?:mo|s|m|h|d|w|y)';
-const LABEL = '[•·\\-–—]?\\s{0,2}\\b(?:last\\s{1,2})?(?:updated|published|posted|modified)\\b\\s{0,2}:?\\s{0,2}';
-const WEEKDAY = '(?:Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:r(?:s(?:day)?)?)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\\.?';
-// A zone only counts right after a clock time, so a line opening with "Est" or "Et" is untouched.
-const ZONE = '(?:GMT|UTC|E[SD]?T|C[SD]?T|M[SD]?T|P[SD]?T|CES?T|BST|IST|JST|KST|AE[SD]T)(?:[+-]\\d{1,2}(?::?\\d{2})?)?';
+// ─── Timestamp noise ────────────────────────────────────────────────────────
+//
+// When in doubt, show. A change is hidden only when what changed is
+// unmistakably a timestamp, and that is decided per SEGMENT: a line, or a part
+// of a line fenced off by | • · (as in "By Jane Doe | Updated 3:10 PM").
+// A segment is noise only when the WHOLE segment is a stamp:
+//
+//   Updated 3:10 PM EDT · Published March 24, 2026 · Last modified on Fri 27 Mar 2026 14.02 GMT
+//   3 hours ago · Updated 4m · 5 min read · 12 comments
+//
+// Anything else is content and is compared untouched — "Election postponed to
+// March 24", "Kickoff: 18:00", a schedule line that is just "18:00", a heading
+// that is just "March 24", "freed 3 days ago" in a sentence. Text shape alone
+// cannot tell those from stamps, so they are never guessed at.
+// (newsdiffs did the same: it ignored only its separately parsed date line.)
+//
+// Pages detected as live blogs tick constantly, so there — and only there —
+// bare tickers are stamps too: "6m", "2h", "LIVE", a line that is only a clock
+// or an unlabelled "Sun 7 Jun 2026 18.45 CEST".
+//
+// A stamp glued to the article text on the same line ("Updated 15:10 Ukraine
+// and Saudi Arabia agreed…") cannot be told from a real line, so it is shown.
+//
+// ponytail: English only, text-shape only. The upgrade path is structural:
+// record which strings sat in <time> elements at extraction and trust those.
 
-// One absolute date/time token, and a run of them ("27/03/2026 - 12:39 GMT+1",
-// "March 27, 2026 at 3:10 PM").
-const DATE_TOKEN =
+const MONTH =
+	'(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?';
+const WEEKDAY = '(?:Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:r(?:s(?:day)?)?)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\\.?';
+const ZONE = '(?:GMT|UTC|E[SD]?T|C[SD]?T|M[SD]?T|P[SD]?T|CES?T|BST|IST|JST|KST|AE[SD]T)(?:[+-]\\d{1,2}(?::?\\d{2})?)?';
+const MERIDIEM = '[AaPp]\\.?[Mm]\\b\\.?';
+
+const ISO_STAMP_SRC = '\\b\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:?\\d{2})?';
+// A date that names its year. Stamps do; "March 24" in a schedule usually does not.
+const DATED_SRC =
 	'\\b(?:' +
 	[
 		'\\d{4}-\\d{2}-\\d{2}',
-		'\\d{1,2}/\\d{1,2}/\\d{2,4}',
-		`\\d{1,2}:\\d{2}(?:\\s?[AaPp]\\.?[Mm]\\.?)?(?:\\s?${ZONE})?`,
-		`(?:${WEEKDAY},?\\s{1,2})?${MONTH}\\s{1,2}\\d{1,2}(?:,?\\s{0,2}\\d{4})?`,
-		`(?:${WEEKDAY},?\\s{1,2})?\\d{1,2}\\s{1,2}${MONTH}(?:\\s{1,2}\\d{4})?`
+		'\\d{1,2}[/.]\\d{1,2}[/.]\\d{4}',
+		`${MONTH}\\s{1,2}\\d{1,2}(?:st|nd|rd|th)?,?\\s{1,2}\\d{4}`,
+		`\\d{1,2}(?:st|nd|rd|th)?\\s{1,2}${MONTH},?\\s{1,2}\\d{4}`
 	].join('|') +
 	')(?!\\w)';
-const DATE_RUN = `${DATE_TOKEN}(?:[\\s,\\-–—•·|]{0,4}(?:(?:at|on)\\s{1,2})?${DATE_TOKEN})*`;
+const YEARLESS_SRC = `\\b(?:\\d{1,2}/\\d{1,2}/\\d{2}|${MONTH}\\s{1,2}\\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}(?:st|nd|rd|th)?\\s{1,2}${MONTH})(?!\\w)`;
+// "3:10", "3:10 PM", "15:10 CEST"; the dotted form ("18.45 CEST") only with a
+// zone or am/pm, because a bare "3.50" is a number.
+const CLOCK_SRC = `\\b\\d{1,2}(?::\\d{2}(?::\\d{2})?(?:\\s?${MERIDIEM})?(?:\\s?${ZONE}\\b)?|\\.\\d{2}(?:\\s?${MERIDIEM}|\\s?${ZONE}\\b))`;
 
-// Relative time: "8 HRS ago", "an hour ago", "3 min. ago", "5-min read",
-// "2 hours and 5 mins ago". The ago/read suffix is REQUIRED — a bare
-// "30 months" or "12 years old" is a real figure, not a timestamp.
-const RELATIVE_TIME = new RegExp(
-	`\\b(?:(?:\\d{1,4}|an?)\\s{0,2}-?\\s{0,2}${UNIT}\\b\\.?,?[\\s-]{1,3}(?:and\\s{1,2})?)+(?:ago|read)\\b`,
+// "3 hours ago", "an hour ago", "a few minutes ago", "less than a minute ago",
+// "2 hours and 5 mins ago", "16m ago", "just now". Always with its "ago".
+const AGO = new RegExp(
+	'\\b(?:(?:about|over|less than|more than|almost)\\s)?' +
+		'(?:(?:\\d{1,4}|an?|a few|few|several)\\s?(?:secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?)\\b\\.?,?\\s(?:and\\s)?)+ago\\b' +
+		'|\\b\\d{1,4}\\s?(?:s|m|h|d|w|mo|y) ago\\b|\\b(?:just now|moments ago|seconds ago)\\b',
 	'gi'
 );
-
-// "Updated"/"Published" etc. used as a timestamp LABEL: only when something
-// time-shaped follows. The label (and a weekday) is swapped for a marker, never
-// the rest of the sentence — so "Updated guidance says X" and "posted 5 videos"
-// stay intact and edits after a stamp stay visible.
-const LABEL_MARK = '\u0001';
-const STAMP_LABEL = new RegExp(
-	`${LABEL}(?:(?:on|at)\\s{1,2})?(?:${WEEKDAY},?\\s{1,2})?(?=` +
-		[
-			`(?:at\\s{1,2})?${DATE_TOKEN}`,
-			`(?:\\d{1,4}|an?)\\s{0,2}-?\\s{0,2}${UNIT}\\b`,
-			`\\d{1,4}\\s?${ABBREV_UNIT}\\s{1,2}(?:ago|old)\\b`,
-			'today\\b',
-			'yesterday\\b',
-			'just\\s{1,2}now\\b',
-			'moments\\s{1,2}ago\\b'
-		].join('|') +
-		')',
+// The fast-ticking ones (seconds to hours) change between two polls, so they go
+// wherever they stand. "freed 3 days ago" in a sentence is left alone.
+const AGO_FAST = new RegExp(
+	'\\b(?:(?:\\d{1,4}|an?|a few)\\s?(?:(?:secs?|mins?|hrs?)\\b\\.?|(?:seconds?|minutes?|hours?)\\b),?\\s(?:and\\s)?)+ago\\b' +
+		'|\\b\\d{1,4}[smh] ago\\b|\\b(?:just now|moments ago)\\b',
 	'gi'
 );
+const READ_TIME = /\b\d{1,3}[\s-]?min(?:ute)?s?\.?[\s-]read\b/gi;
+const COUNTED = '(?:views?|comments?|likes?|replies|reactions?)';
+const COUNTER = new RegExp(`^(?:\\d[\\d.,]{0,15} ?[km]? ?${COUNTED}|${COUNTED}:? ?\\(?\\d[\\d.,]{0,15} ?[km]?\\)?)$`, 'i');
+const LABEL = /\b(?:updated|published|posted|modified)\b:?/gi;
+const FILLER = new RegExp(`\\b(?:last|first|on|at|today|yesterday|${WEEKDAY})(?!\\w)`, 'gi');
+const PUNCTUATION = /[\s,.;:()\-–—]+/g;
+// Live blogs only.
+const BARE_TICK = /\b\d{1,3} ?[smhd]\b/gi;
+const BARE_CLOCK = /\b\d{1,2}[:.]\d{2}\b/g;
+const LIVE_LABEL = /\bLIVE\b/g;
+const LIVE_COUNTER = /^\d[\d.,]{0,15} ?[km]? ?shares?$/i;
 
-// A bare abbreviated stamp is only noise right after a label and at the end of
-// its segment: "Updated 3h" yes, "posted 5m in profit" no.
-const LABELED_ABBREV = new RegExp(`${LABEL}\\d{1,4}\\s?${ABBREV_UNIT}\\b(?=\\s{0,2}(?:$|[•·|]))`, 'gim');
+const flagging = (src: string) => new RegExp(src, 'gi');
+const ISO_STAMP = flagging(ISO_STAMP_SRC);
+const DATED = flagging(DATED_SRC);
+const YEARLESS = flagging(YEARLESS_SRC);
+const CLOCK = flagging(CLOCK_SRC);
 
-// Absolute dates and clock times count as timestamps only where stamps live:
-// right after a label, at the very start or end of a line, or between byline
-// separators. Inside a sentence
-// ("held on March 24 in Paris", "The deadline is March 24.") they are content.
-const RELATIVE_DAY_AFTER_LABEL = new RegExp(`${LABEL_MARK}\\s{0,2}(?:today|yesterday)\\b,?`, 'gi');
-const DATE_AFTER_LABEL = new RegExp(`${LABEL_MARK}\\s{0,2}(?:(?:at|on)\\s{1,2})?${DATE_RUN}`, 'gi');
-const DATE_AT_LINE_START = new RegExp(`^[ \\t]*(?:[•·|\\-–—][ \\t]*)?${DATE_RUN}`, 'gim');
-const DATE_AT_LINE_END = new RegExp(`[\\s,\\-–—•·|]{0,3}(?:\\b(?:at|on)\\s{1,2})?${DATE_RUN}[ \\t|•·]{0,4}$`, 'gim');
-// …or fenced off by separators, as in a byline: "By Jane Doe | March 24, 2026 | …"
-const DATE_BETWEEN_SEPARATORS = new RegExp(`[|•·] ?${DATE_RUN} ?(?=[|•·])`, 'gi');
+const MAX_STAMP_LENGTH = 120;
 
-// …or in a byline that runs on: "By Jane Doe on March 24, 2026 in Politics".
-// Case-sensitive on purpose: a capitalised name must sit between "By" and the
-// date, so "By March 24 the troops had left" stays content.
-const DATE_IN_BYLINE = new RegExp(`^( ?By(?: [A-Z][\\w.'’-]*){1,5},?)(?: on)? ${DATE_RUN}`, 'gm');
+/** True when the whole segment is a stamp (see the rule above). */
+function isStampSegment(segment: string, ticking: boolean): boolean {
+	const text = segment.trim();
+	if (!text || text.length > MAX_STAMP_LENGTH) return false;
+	if (COUNTER.test(text) || (ticking && LIVE_COUNTER.test(text))) return true;
 
-// ponytail: position is a heuristic. A sentence that opens with a date, or a
-// line that ends on one without closing punctuation, still reads as a stamp;
-// so does an edit that only changes a relative "N days ago".
-function stripTime(s: string): string {
+	const seen = { dated: false, clock: false, yearless: false, label: false, ago: false, tick: false };
+	const drop = (key: keyof typeof seen) => () => ((seen[key] = true), ' ');
+	const rest0 = text
+		.replace(AGO, drop('ago'))
+		.replace(READ_TIME, drop('ago'))
+		.replace(ISO_STAMP, () => ((seen.dated = seen.clock = true), ' '))
+		.replace(DATED, drop('dated'))
+		.replace(CLOCK, drop('clock'))
+		.replace(YEARLESS, drop('yearless'))
+		.replace(LABEL, drop('label'));
+	let rest = rest0;
+	// Bare tickers ("3h", "18.45") need a label on an ordinary article: "Updated 3h".
+	rest = rest.replace(BARE_CLOCK, drop('tick')).replace(BARE_TICK, drop('tick'));
+	if (ticking) rest = rest.replace(LIVE_LABEL, () => ((seen.label = true), ' '));
+	if (rest.replace(FILLER, ' ').replace(PUNCTUATION, '') !== '') return false;
+
+	// Nothing but time material is left. It is a stamp when it says so: a label
+	// or an "ago".
+	const hasTime = seen.dated || seen.clock || seen.tick || seen.yearless;
+	return seen.ago || (seen.label && hasTime) || (ticking && (seen.tick || seen.label || (seen.dated && seen.clock)));
+}
+
+function stripTime(s: string, ticking: boolean): string {
 	return s
-		// Collapse runs of horizontal whitespace so the bounded quantifiers below hold.
 		.replace(/[ \t]+/g, ' ')
-		// A lone newline is a soft wrap from the source HTML, not a line edge;
-		// the extractor separates blocks with a blank line.
-		.replace(/(?<!\n)\n(?!\n)/g, ' ')
-		.replace(LABELED_ABBREV, ' ')
-		.replace(STAMP_LABEL, LABEL_MARK)
-		.replace(RELATIVE_TIME, '')
-		.replace(/\b(?:just now|moments ago)\b/gi, '')
-		// Abbreviated relative times ("16m ago", "2h ago", "1d ago") — ago/old required
-		.replace(/\b\d{1,4} ?(?:mo|s|m|h|d|w|y) (?:ago|old)\b/gi, '')
-		// Engagement counters on a line of their own: "123 views", "1,204 comments".
-		// Inline figures ("sold 1,000 shares") are real content.
-		.replace(/^ ?\d[\d.,]{0,15} ?[km]? ?(?:views?|comments?|shares?|likes?|replies|reactions?) ?$/gim, '')
-		.replace(RELATIVE_DAY_AFTER_LABEL, LABEL_MARK)
-		.replace(DATE_AFTER_LABEL, ' ')
-		.replace(DATE_IN_BYLINE, '$1')
-		.replace(DATE_BETWEEN_SEPARATORS, '')
-		.replace(DATE_AT_LINE_START, '')
-		.replace(DATE_AT_LINE_END, '')
-		.replaceAll(LABEL_MARK, ' ');
+		.split('\n')
+		.map((line) =>
+			line
+				.split(/[|•·]/)
+				.filter((segment) => !isStampSegment(segment, ticking))
+				.join('|')
+		)
+		.join('\n')
+		.replace(ticking ? AGO : AGO_FAST, '');
 }
 
 /** Normalize for change comparison: collapse whitespace AND strip timestamps. */
-function normalizeForCompare(s: string): string {
-	return normalizeWhitespace(stripTime(s));
+function normalizeForCompare(s: string, ticking = false): string {
+	return normalizeWhitespace(stripTime(s, ticking));
 }
 
 /**
@@ -142,20 +168,30 @@ function normalizeForCompare(s: string): string {
  * Boring diffs include: whitespace-only, timestamp/time-ago changes,
  * engagement counters, and tiny punctuation-only tweaks.
  */
-export function isBoring(oldText: string, newText: string): boolean {
+export function isBoring(oldText: string, newText: string, options: { ticking?: boolean } = {}): boolean {
+	const ticking = options.ticking === true;
 	// Whitespace-only changes
 	if (normalizeWhitespace(oldText) === normalizeWhitespace(newText)) return true;
 
 	// Equal once timestamps/relative-times/update-metadata are stripped
-	if (normalizeForCompare(oldText) === normalizeForCompare(newText)) return true;
+	if (normalizeForCompare(oldText, ticking) === normalizeForCompare(newText, ticking)) return true;
 
 	// Very small punctuation-only changes in large text. Digits are deliberately
 	// NOT noise here: "12 dead" -> "48 dead" is exactly what this app is for.
+	// Only commas, periods, semicolons, hyphens and dashes, and never beside a digit:
+	// "1,000" -> "1.000", "-10" -> "10", "resigned." -> "resigned?" are edits.
 	const changes = diffWords(oldText, newText);
-	const changedText = changes.filter((c) => c.added || c.removed).map((c) => c.value).join('');
 	const totalLength = Math.max(oldText.length, newText.length);
+	let changedLength = 0;
+	const isCosmetic = changes.every((part, i) => {
+		if (!part.added && !part.removed) return true;
+		changedLength += part.value.length;
+		const digitBefore = /\d\s*$/.test(changes[i - 1]?.value ?? '');
+		const digitAfter = /^\s*\d/.test(changes[i + 1]?.value ?? '');
+		return /^[\s.,;\-–—]+$/.test(part.value) && !digitBefore && !digitAfter;
+	});
 
-	if (changedText.length <= 10 && totalLength > 200 && /^[\s.,;:!?/\-–—]+$/.test(changedText)) return true;
+	if (isCosmetic && changedLength <= 10 && totalLength > 200) return true;
 
 	return false;
 }
@@ -168,8 +204,9 @@ export function isBoring(oldText: string, newText: string): boolean {
  * text returns false.
  */
 export function isPureAddition(oldText: string, newText: string): boolean {
-	const o = normalizeForCompare(oldText);
-	const n = normalizeForCompare(newText);
+	// Only used for live blogs, which tick.
+	const o = normalizeForCompare(oldText, true);
+	const n = normalizeForCompare(newText, true);
 	if (o.length === 0 || o === n) return true;
 
 	let start = 0;
@@ -284,7 +321,7 @@ export function evaluateChange(
 	// A diff is boring when its content change is noise (timestamps, or — for live
 	// blogs — a pure append of new entries) AND its title change is absent/noise.
 	const contentBoring =
-		isBoring(oldContent, newContent) ||
+		isBoring(oldContent, newContent, { ticking: policy.isLiveBlog === true }) ||
 		(policy.isLiveBlog === true && isPureAddition(oldContent, newContent));
 	const isBoringResult = contentBoring && !titleChanged;
 

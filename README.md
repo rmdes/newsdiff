@@ -15,7 +15,7 @@ Draws inspiration from [newsdiffs](https://github.com/danielsci/newsdiffs), [dif
 - Internet Archive integration — each version archived to the Wayback Machine
 - Atom output feeds: `/feed.xml` (all diffs), `/feed/{feedId}.xml` (per source), `/article/{id}/feed.xml` (per article)
 - Web Share API on mobile, share dropdown on desktop
-- "Boring" diff detection — skips timestamp-only changes, engagement counters and punctuation-only tweaks
+- "Boring" diff detection — hides a change only when the whole line that changed is a timestamp ("Updated 3:10 PM", "3 hours ago"), an engagement counter or a tiny punctuation tweak. A date or time inside a headline or sentence is always treated as a real edit; when in doubt, the diff is shown
 - WebSub support — instant push updates from hubs, with polling as fallback
 - Keeps watching after the feed moves on — articles are re-checked for 30 days after they are first seen, tapering from every 3 hours to every 3 days (`ARTICLE_RECHECK_DAYS`, `0` disables)
 - Sitemap import — seed baseline versions for an entire site so future edits are detected
@@ -111,11 +111,11 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-189 tests across 12 test files covering all core services:
+251 tests across 12 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
-| `differ` | 93 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
+| `differ` | 155 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
 | `extractor` | 16 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
 | `websub` | 21 | Subscription params, push signature verification, lease renewal |
 | `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
