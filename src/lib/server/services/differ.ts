@@ -38,7 +38,9 @@ const MONTH =
 const UNIT = '(?:hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|weeks?|months?)';
 const ABBREV_UNIT = '(?:mo|s|m|h|d|w|y)';
 const LABEL = '[•·\\-–—]?\\s{0,2}\\b(?:last\\s{1,2})?(?:updated|published|posted|modified)\\b\\s{0,2}:?\\s{0,2}';
-const WEEKDAY = '(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day';
+const WEEKDAY = '(?:Mon(?:day)?|Tue(?:s(?:day)?)?|Wed(?:nesday)?|Thu(?:r(?:s(?:day)?)?)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\\.?';
+// A zone only counts right after a clock time, so a line opening with "Est" or "Et" is untouched.
+const ZONE = '(?:GMT|UTC|E[SD]?T|C[SD]?T|M[SD]?T|P[SD]?T|CES?T|BST|IST|JST|KST|AE[SD]T)(?:[+-]\\d{1,2}(?::?\\d{2})?)?';
 
 // One absolute date/time token, and a run of them ("27/03/2026 - 12:39 GMT+1",
 // "March 27, 2026 at 3:10 PM").
@@ -47,12 +49,11 @@ const DATE_TOKEN =
 	[
 		'\\d{4}-\\d{2}-\\d{2}',
 		'\\d{1,2}/\\d{1,2}/\\d{2,4}',
-		'\\d{1,2}:\\d{2}(?:\\s?(?:AM|PM))?',
+		`\\d{1,2}:\\d{2}(?:\\s?[AaPp]\\.?[Mm]\\.?)?(?:\\s?${ZONE})?`,
 		`(?:${WEEKDAY},?\\s{1,2})?${MONTH}\\s{1,2}\\d{1,2}(?:,?\\s{0,2}\\d{4})?`,
-		`(?:${WEEKDAY},?\\s{1,2})?\\d{1,2}\\s{1,2}${MONTH}(?:\\s{1,2}\\d{4})?`,
-		'(?:GMT|UTC|EST|CST|MST|PST|CET|CEST|BST|IST|JST|KST|AEST|AEDT)(?:[+-]\\d{1,4})?'
+		`(?:${WEEKDAY},?\\s{1,2})?\\d{1,2}\\s{1,2}${MONTH}(?:\\s{1,2}\\d{4})?`
 	].join('|') +
-	')\\b';
+	')(?!\\w)';
 const DATE_RUN = `${DATE_TOKEN}(?:[\\s,\\-–—•·|]{0,4}(?:(?:at|on)\\s{1,2})?${DATE_TOKEN})*`;
 
 // Relative time: "8 HRS ago", "an hour ago", "3 min. ago", "5-min read",
@@ -91,11 +92,17 @@ const LABELED_ABBREV = new RegExp(`${LABEL}\\d{1,4}\\s?${ABBREV_UNIT}\\b(?=\\s{0
 // right after a label, at the very start or end of a line, or between byline
 // separators. Inside a sentence
 // ("held on March 24 in Paris", "The deadline is March 24.") they are content.
+const RELATIVE_DAY_AFTER_LABEL = new RegExp(`${LABEL_MARK}\\s{0,2}(?:today|yesterday)\\b,?`, 'gi');
 const DATE_AFTER_LABEL = new RegExp(`${LABEL_MARK}\\s{0,2}(?:(?:at|on)\\s{1,2})?${DATE_RUN}`, 'gi');
 const DATE_AT_LINE_START = new RegExp(`^[ \\t]*(?:[•·|\\-–—][ \\t]*)?${DATE_RUN}`, 'gim');
 const DATE_AT_LINE_END = new RegExp(`[\\s,\\-–—•·|]{0,3}(?:\\b(?:at|on)\\s{1,2})?${DATE_RUN}[ \\t|•·]{0,4}$`, 'gim');
 // …or fenced off by separators, as in a byline: "By Jane Doe | March 24, 2026 | …"
 const DATE_BETWEEN_SEPARATORS = new RegExp(`[|•·] ?${DATE_RUN} ?(?=[|•·])`, 'gi');
+
+// …or in a byline that runs on: "By Jane Doe on March 24, 2026 in Politics".
+// Case-sensitive on purpose: a capitalised name must sit between "By" and the
+// date, so "By March 24 the troops had left" stays content.
+const DATE_IN_BYLINE = new RegExp(`^( ?By(?: [A-Z][\\w.'’-]*){1,5},?)(?: on)? ${DATE_RUN}`, 'gm');
 
 // ponytail: position is a heuristic. A sentence that opens with a date, or a
 // line that ends on one without closing punctuation, still reads as a stamp;
@@ -104,6 +111,9 @@ function stripTime(s: string): string {
 	return s
 		// Collapse runs of horizontal whitespace so the bounded quantifiers below hold.
 		.replace(/[ \t]+/g, ' ')
+		// A lone newline is a soft wrap from the source HTML, not a line edge;
+		// the extractor separates blocks with a blank line.
+		.replace(/(?<!\n)\n(?!\n)/g, ' ')
 		.replace(LABELED_ABBREV, ' ')
 		.replace(STAMP_LABEL, LABEL_MARK)
 		.replace(RELATIVE_TIME, '')
@@ -113,7 +123,9 @@ function stripTime(s: string): string {
 		// Engagement counters on a line of their own: "123 views", "1,204 comments".
 		// Inline figures ("sold 1,000 shares") are real content.
 		.replace(/^ ?\d[\d.,]{0,15} ?[km]? ?(?:views?|comments?|shares?|likes?|replies|reactions?) ?$/gim, '')
+		.replace(RELATIVE_DAY_AFTER_LABEL, LABEL_MARK)
 		.replace(DATE_AFTER_LABEL, ' ')
+		.replace(DATE_IN_BYLINE, '$1')
 		.replace(DATE_BETWEEN_SEPARATORS, '')
 		.replace(DATE_AT_LINE_START, '')
 		.replace(DATE_AT_LINE_END, '')

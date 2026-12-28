@@ -344,6 +344,33 @@ describe('isBoring — real edits that look like timestamps', () => {
 		expect(isBoring(`${pad}\n\n${oldLine}\n\nMore body.`, `${pad}\n\n${newLine}\n\nMore body.`)).toBe(true);
 	});
 
+	it.each([
+		['By Jane Doe March 24, 2026 3:10 PM EDT', 'By Jane Doe March 24, 2026 4:45 PM EDT'],
+		['By Jane Doe March 24, 2026, 3:10 p.m. ET', 'By Jane Doe March 24, 2026, 4:10 p.m. ET'],
+		['Updated today at 3:10 PM EDT', 'Updated today at 4:45 PM EDT'],
+		['Updated yesterday at 3:10 PM ET', 'Updated today at 9:45 AM ET'],
+		['Jane Doe, March 24, 2026 10:15 GMT+5:30', 'Jane Doe, March 25, 2026 11:15 GMT+5:30'],
+		['Published Tue, Mar 24, 2026, 3:10 PM EDT', 'Published Tue, Mar 24, 2026, 4:10 PM EDT'],
+		['By Jane Doe on March 24, 2026 in Politics', 'By Jane Doe on March 25, 2026 in Politics']
+	])('treats the byline stamp change %j -> %j as noise', (oldLine, newLine) => {
+		expect(isBoring(`Body text.\n\n${oldLine}`, `Body text.\n\n${newLine}`)).toBe(true);
+		expect(isBoring(`${pad}\n\n${oldLine}\n\nMore body.`, `${pad}\n\n${newLine}\n\nMore body.`)).toBe(true);
+	});
+
+	it.each([
+		// a soft line-wrap inside a paragraph is not a line edge
+		['The hearing has been moved to\nMarch 24 after a request.', 'The hearing has been moved to\nApril 2 after a request.'],
+		['The court will sit on March 24\nand again a week later.', 'The court will sit on March 31\nand again a week later.'],
+		// "may" the verb is not the month
+		['At least 12 may have died, officials said.', 'At least 48 may have died, officials said.'],
+		// a byline-looking sentence that opens with a date is still content
+		['By March 24 the troops had left the town.', 'By March 31 the troops had left the town.'],
+		['By Jane Doe on March 24, 2026 in Politics', 'By John Roe on March 24, 2026 in Politics']
+	])('does NOT hide the real edit %j -> %j (position edge cases)', (oldText, newText) => {
+		expect(isBoring(oldText, newText)).toBe(false);
+		expect(isBoring(`${pad}\n\n${oldText}`, `${pad}\n\n${newText}`)).toBe(false);
+	});
+
 	it('still treats engagement counters as noise', () => {
 		expect(isBoring(`${pad}\n\n1,204 comments`, `${pad}\n\n1,310 comments`)).toBe(true);
 	});
