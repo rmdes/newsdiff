@@ -1,4 +1,4 @@
-import { createBot, text, link, Image, type Session } from "@fedify/botkit";
+import { createBot, text, link, Image, type Session, type Text } from "@fedify/botkit";
 import { RedisKvStore, RedisMessageQueue } from "@fedify/redis";
 import Redis from "ioredis";
 import { createServer } from "node:http";
@@ -77,7 +77,7 @@ function getBot() {
 	const origin = process.env.BOT_ORIGIN || process.env.ORIGIN || "https://localhost";
 
 	// Build properties from profile fields
-	const properties: Record<string, ReturnType<typeof text> | ReturnType<typeof link>> = {};
+	const properties: Record<string, Text<'block' | 'inline', void>> = {};
 	for (const field of profile.fields) {
 		if (!field.name || !field.value) continue;
 		// If the value looks like a URL, use link(); otherwise use text``
@@ -192,7 +192,7 @@ export async function publishDiff(params: {
 
 ${params.suffix}` : text``;
 
-	const messageText = text`${changeText}
+	const messageText: Text<'block', void> = text`${changeText}
 
 ${stats}
 
@@ -244,7 +244,7 @@ export function startBotServer() {
 			method: req.method,
 			headers,
 			body: req.method !== "GET" && req.method !== "HEAD"
-				? await new Promise<Buffer>((resolve) => {
+				? await new Promise<Uint8Array<ArrayBuffer>>((resolve) => {
 					const chunks: Buffer[] = [];
 					req.on("data", (chunk: Buffer) => chunks.push(chunk));
 					req.on("end", () => resolve(Buffer.concat(chunks)));

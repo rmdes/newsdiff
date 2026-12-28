@@ -4,7 +4,6 @@ import { db } from '$lib/server/db';
 import { feeds, articles, versions } from '$lib/server/db/schema';
 import { eq, desc } from 'drizzle-orm';
 import { extractArticle, computeHash } from '$lib/server/services/extractor';
-import { JSDOM } from 'jsdom';
 
 const USER_AGENT = 'NewsDiff/0.1 (+https://github.com/rmdes/newsdiff; sitemap importer)';
 

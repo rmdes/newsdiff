@@ -41,7 +41,7 @@ export const GET: RequestHandler = async ({ params, getClientAddress }) => {
 
 	const imageBuffer = await generateFullDiffImage(cardData);
 
-	return new Response(imageBuffer, {
+	return new Response(new Uint8Array(imageBuffer), {
 		headers: {
 			'Content-Type': 'image/png',
 			'Content-Disposition': `attachment; filename="diff-${id}-full.png"`,

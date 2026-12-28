@@ -1,9 +1,10 @@
-name: Build and push Docker image
+name: Test, then build and push Docker image
 
 on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 env:
@@ -11,7 +12,29 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      # Same npm as the Dockerfile: npm 10 mis-resolves the @noble/hashes lock.
+      - run: npm i -g npm@11
+
+      - run: npm ci
+
+      - run: npm test
+
+      - run: npm run check
+
   build:
+    needs: test
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read

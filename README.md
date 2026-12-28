@@ -17,6 +17,7 @@ Draws inspiration from [newsdiffs](https://github.com/danielsci/newsdiffs), [dif
 - Web Share API on mobile, share dropdown on desktop
 - "Boring" diff detection — skips timestamp-only changes, engagement counters and punctuation-only tweaks
 - WebSub support — instant push updates from hubs, with polling as fallback
+- Keeps watching after the feed moves on — articles are re-checked for up to 30 days, tapering from every 3 hours to every 3 days (`ARTICLE_RECHECK_DAYS`, `0` disables)
 - Sitemap import — seed baseline versions for an entire site so future edits are detected
 - Rate-limited syndication (configurable, default: 1 post per 5 minutes)
 - Protected feed management, bot profile editor, and sitemap importer (OIDC on Cloudron, admin password elsewhere)
@@ -86,6 +87,13 @@ node build/index.js
 
 The ActivityPub bot server runs on port 8001. An nginx reverse proxy routes ActivityPub paths to Botkit and everything else to SvelteKit on port 3000 — see [newsdiff-deploy](https://github.com/rmdes/newsdiff-deploy) for a ready-made Docker Compose stack with that nginx config.
 
+### Maintenance scripts
+
+Run inside the app container (or the project directory) with `node --import tsx/esm scripts/<name>.ts`:
+
+- `recompute-boring.ts` — re-evaluates the "boring" flag of stored diffs with the current noise filter. Dry run by default; add `--apply` to write. It never posts anything.
+- `delete-all-posts.ts` — deletes all bot posts, diffs and queued syndication jobs.
+
 ### Admin access
 
 `/feeds` (including the sitemap importer) and `/bot/profile` are admin pages. Outside Cloudron they are protected by HTTP Basic auth: set `ADMIN_PASSWORD` and log in with any username and that password. **Without `ADMIN_PASSWORD` the admin pages are disabled** (they answer 403) rather than left open. Serve the app over HTTPS so the password is not sent in clear text. On Cloudron, OIDC is used instead and `ADMIN_PASSWORD` is ignored.
@@ -103,13 +111,13 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-159 tests across 11 test files covering all core services:
+177 tests across 12 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
-| `differ` | 68 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
+| `differ` | 81 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
 | `extractor` | 16 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
-| `websub` | 20 | Subscription params, push signature verification, lease renewal |
+| `websub` | 21 | Subscription params, push signature verification, lease renewal |
 | `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
 | `feed-parser` | 10 | RSS, Atom, JSON Feed parsing, hub discovery (WebSub) |
 | `atom-builder` | 7 | XML generation, escaping, self links |
@@ -118,6 +126,7 @@ npm run migrate # Run DB migrations
 | `thread` | 6 | Reply/root selection for social threads |
 | `rate-limit` | 6 | Allow/block/reset/key isolation |
 | `card-generator` | 3 | Diff card image generation, alt text |
+| `recheck` | 4 | Off-feed re-check window parsing and catch-up threshold |
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.
 

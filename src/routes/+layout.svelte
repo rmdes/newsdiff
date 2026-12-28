@@ -13,6 +13,7 @@
 		}
 	});
 
+	/** @param {Event} e */
 	function openOnFediverse(e) {
 		e.preventDefault();
 		if (!botActorUrl) return;
