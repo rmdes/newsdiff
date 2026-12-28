@@ -12,7 +12,13 @@ export interface ThreadPost {
  */
 export function resolveThread(posts: ThreadPost[], platform: string): { root: string | null; parent: string | null } {
 	const own = posts.filter((p) => p.platform === platform).sort((a, b) => a.id - b.id);
-	const root = own.find((p) => p.threadRootUri)?.threadRootUri ?? null;
-	const parent = own.findLast((p) => p.postUri)?.postUri ?? root;
-	return { root, parent };
+	const anyRoot = own.findLast((p) => p.threadRootUri)?.threadRootUri ?? null;
+
+	// Root and parent must come from the SAME row: older data can hold two
+	// threads for one article, and mixing them yields an invalid reply ref.
+	const latestPosted = own.findLast((p) => p.postUri);
+	if (latestPosted) return { root: latestPosted.threadRootUri ?? anyRoot, parent: latestPosted.postUri };
+
+	// Nothing posted yet — at most a root recorded by a failed reply.
+	return { root: anyRoot, parent: anyRoot };
 }

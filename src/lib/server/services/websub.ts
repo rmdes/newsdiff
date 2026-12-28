@@ -110,3 +110,19 @@ export function needsHubSubscription(
 	if (discoveredHubUrl !== feed.hubUrl) return true;
 	return feed.hubLeaseExpiry !== null && feed.hubLeaseExpiry.getTime() - now < HUB_RENEW_BEFORE_MS;
 }
+
+const MIN_RECORDED_LEASE_MS = 2 * HUB_RENEW_BEFORE_MS;
+const MAX_RECORDED_LEASE_MS = 10 * 24 * 60 * 60 * 1000; // what subscribeToHub asks for
+
+/**
+ * Expiry to record when a hub confirms a subscription. The confirmation is an
+ * unauthenticated GET, so the lease is clamped: never beyond the 10 days we
+ * request (a forged huge value must not switch renewal off), and never under
+ * two days (a short lease would otherwise re-subscribe on every poll; polling
+ * covers the gap). Null for a missing or invalid value.
+ */
+export function confirmedLeaseExpiry(leaseSeconds: string | null, now: number = Date.now()): Date | null {
+	const seconds = Number(leaseSeconds);
+	if (!leaseSeconds || !Number.isFinite(seconds) || seconds <= 0) return null;
+	return new Date(now + Math.min(Math.max(seconds * 1000, MIN_RECORDED_LEASE_MS), MAX_RECORDED_LEASE_MS));
+}

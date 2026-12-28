@@ -30,4 +30,10 @@ describe('resolveThread', () => {
 		const posts = [post(1, 'bluesky', 'b1', 'b1'), post(2, 'activitypub', 'ap1', 'ap1')];
 		expect(resolveThread(posts, 'activitypub')).toEqual({ root: 'ap1', parent: 'ap1' });
 	});
+
+	it('takes root and parent from the same thread when old data holds two threads', () => {
+		// Legacy rows: after a failed post, the old code started a second thread.
+		const posts = [post(1, 'bluesky', 'a1', 'rootA'), post(2, 'bluesky', null, null), post(3, 'bluesky', 'b1', 'b1')];
+		expect(resolveThread(posts, 'bluesky')).toEqual({ root: 'b1', parent: 'b1' });
+	});
 });

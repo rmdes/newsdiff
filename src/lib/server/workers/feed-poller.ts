@@ -195,8 +195,8 @@ async function pollFeed(job: Job<FeedPollJobData>) {
 		if (needsHubSubscription(feed, hubUrl)) {
 			try {
 				// Written BEFORE the request so the hub's verification callback (which
-				// records the real expiry) always lands after it. If the hub never
-				// confirms, this doubles as a retry throttle: one attempt per day.
+				// records the real expiry) always lands after it. For a renewal the hub
+				// never confirms, this doubles as a retry throttle: one attempt per day.
 				await db
 					.update(feeds)
 					.set({ hubLeaseExpiry: new Date(Date.now() + 2 * HUB_RENEW_BEFORE_MS) })

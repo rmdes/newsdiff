@@ -5,7 +5,7 @@ import { feeds } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { parseFeedItems } from '$lib/server/services/feed-parser';
 import { processArticle } from '$lib/server/workers/feed-poller';
-import { verifyHubSignature } from '$lib/server/services/websub';
+import { verifyHubSignature, confirmedLeaseExpiry } from '$lib/server/services/websub';
 
 /**
  * WebSub verification callback (GET).
@@ -26,20 +26,24 @@ export const GET: RequestHandler = async ({ params, url }) => {
 	const feed = await db.query.feeds.findFirst({ where: eq(feeds.id, feedId) });
 	if (!feed) throw error(404, 'Feed not found');
 
-	// Verify the topic matches our feed URL
-	if (topic && topic !== feed.url) {
+	// Only confirm what we actually asked for: the topic must be this feed, and
+	// we must have requested a subscription. The poller stamps hubLeaseExpiry
+	// just BEFORE asking the hub (hubs may call back before that request even
+	// returns, so the secret is not stored yet and cannot be the marker). We
+	// never request unsubscription, so those confirmations are refused too.
+	// Refusing (404) tells the hub the request is not ours, per the WebSub spec.
+	if (topic !== feed.url) {
 		console.warn(`WebSub: topic mismatch for feed ${feedId}: ${topic} !== ${feed.url}`);
 		throw error(404, 'Topic mismatch');
 	}
-
-	if (mode === 'subscribe' && leaseSeconds) {
-		const expiry = new Date(Date.now() + Number(leaseSeconds) * 1000);
-		await db.update(feeds).set({ hubLeaseExpiry: expiry }).where(eq(feeds.id, feedId));
-		console.log(`WebSub: verified subscription for feed ${feedId} (${feed.name}), lease ${leaseSeconds}s`);
-	} else if (mode === 'unsubscribe') {
-		await db.update(feeds).set({ hubUrl: null, hubSecret: null, hubLeaseExpiry: null }).where(eq(feeds.id, feedId));
-		console.log(`WebSub: verified unsubscription for feed ${feedId} (${feed.name})`);
+	const expiry = confirmedLeaseExpiry(leaseSeconds);
+	if (mode !== 'subscribe' || !feed.hubLeaseExpiry || !expiry) {
+		console.warn(`WebSub: refused unexpected "${mode}" confirmation for feed ${feedId}`);
+		throw error(404, 'Not found');
 	}
+
+	await db.update(feeds).set({ hubLeaseExpiry: expiry }).where(eq(feeds.id, feedId));
+	console.log(`WebSub: verified subscription for feed ${feedId} (${feed.name}), lease ${leaseSeconds}s`);
 
 	// Echo the challenge back as plain text
 	return new Response(challenge, {

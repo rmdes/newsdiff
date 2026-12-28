@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
-import { subscribeToHub, verifyHubSignature, needsHubSubscription } from './websub';
+import { subscribeToHub, verifyHubSignature, needsHubSubscription, confirmedLeaseExpiry } from './websub';
 
 describe('subscribeToHub', () => {
 	it('sends correct subscription parameters', async () => {
@@ -123,5 +123,29 @@ describe('needsHubSubscription', () => {
 
 	it('does not re-request while the hub has not confirmed yet (no expiry recorded)', () => {
 		expect(needsHubSubscription({ hubUrl: hub, hubLeaseExpiry: null }, hub, now)).toBe(false);
+	});
+});
+
+describe('confirmedLeaseExpiry', () => {
+	const now = Date.UTC(2026, 0, 10);
+	const DAY = 86_400_000;
+
+	it('uses the lease the hub granted when it is in the normal range', () => {
+		expect(confirmedLeaseExpiry('432000', now)?.getTime()).toBe(now + 5 * DAY);
+	});
+
+	it('never trusts a lease longer than the 10 days we ask for', () => {
+		expect(confirmedLeaseExpiry('999999999', now)?.getTime()).toBe(now + 10 * DAY);
+	});
+
+	it('floors short leases at two days so renewal cannot fire on every poll', () => {
+		expect(confirmedLeaseExpiry('1', now)?.getTime()).toBe(now + 2 * DAY);
+		expect(needsHubSubscription({ hubUrl: 'h', hubLeaseExpiry: confirmedLeaseExpiry('1', now)! }, 'h', now)).toBe(false);
+	});
+
+	it('rejects a missing or non-numeric lease', () => {
+		expect(confirmedLeaseExpiry(null, now)).toBeNull();
+		expect(confirmedLeaseExpiry('soon', now)).toBeNull();
+		expect(confirmedLeaseExpiry('-5', now)).toBeNull();
 	});
 });
