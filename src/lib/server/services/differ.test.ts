@@ -255,6 +255,79 @@ describe('isBoring', () => {
 	});
 });
 
+describe('isBoring — real edits that look like timestamps', () => {
+	const pad = 'The court handed down its ruling on Tuesday after a lengthy trial. '.repeat(4);
+
+	it('does NOT hide a changed duration ("30 months" -> "12 months")', () => {
+		expect(isBoring(`${pad}He was sentenced to 30 months in prison.`, `${pad}He was sentenced to 12 months in prison.`)).toBe(false);
+	});
+
+	it('does NOT hide a changed duration in days', () => {
+		expect(isBoring(`${pad}The ceasefire will last 3 days.`, `${pad}The ceasefire will last 10 days.`)).toBe(false);
+	});
+
+	it('does NOT hide a small changed figure in a long article', () => {
+		expect(isBoring(`${pad}At least 12 people died.`, `${pad}At least 48 people died.`)).toBe(false);
+	});
+
+	it('does NOT swallow a sentence that merely starts with "Updated"', () => {
+		expect(isBoring(
+			`${pad}Updated guidance says masks are optional`,
+			`${pad}Updated guidance says masks are mandatory`
+		)).toBe(false);
+	});
+
+	it('does NOT swallow the rest of a line after an "Updated <time>" stamp', () => {
+		expect(isBoring(
+			'Updated 15:10 The minister said he was informed',
+			'Updated 15:20 The minister said he was not informed'
+		)).toBe(false);
+	});
+
+	it.each([
+		['The victim was 12 years old.', 'The victim was 17 years old.'],
+		['The baby was 3 days old.', 'The baby was 9 weeks old.'],
+		['He sold 1,000 shares before the crash.', 'He sold 900,000 shares before the crash.'],
+		['Police received 3 replies.', 'Police received 40 replies.'],
+		['The minister posted 5 videos.', 'The minister published 5 videos.'],
+		['The firm posted 5m in profit.', 'The firm posted 9m in profit.']
+	])('does NOT hide the real edit %j -> %j', (oldText, newText) => {
+		expect(isBoring(oldText, newText)).toBe(false);
+		expect(isBoring(pad + oldText, pad + newText)).toBe(false);
+	});
+
+	it.each([
+		['Updated 2 hours ago', 'Updated an hour ago'],
+		['Updated 1 min ago', 'Updated just now'],
+		['Updated 5 minutes ago', 'Updated moments ago'],
+		['Updated 2 hours ago', 'Updated Friday at 3:10 PM'],
+		['Published Monday 24 March', 'Published Tuesday 25 March'],
+		['3 min. ago', '5 min. ago'],
+		['2 hours and 5 mins ago', '3 hours and 9 mins ago'],
+		['1 hr 5 mins ago', '2 hrs 9 mins ago'],
+		['Updated 3h', 'Updated 4h'],
+		['5-min read', '6-min read']
+	])('still treats the stamp change %j -> %j as noise', (oldStamp, newStamp) => {
+		expect(isBoring(`Body text.\n\n${oldStamp}`, `Body text.\n\n${newStamp}`)).toBe(true);
+		expect(isBoring(`${pad}\n\n${oldStamp}`, `${pad}\n\n${newStamp}`)).toBe(true);
+	});
+
+	it('stays fast on pathological digit/whitespace runs', () => {
+		const start = Date.now();
+		isBoring('1.'.repeat(50000), '1.'.repeat(50000) + 'x');
+		isBoring('updated' + ' '.repeat(50000), 'updated' + ' '.repeat(50000) + 'x');
+		expect(Date.now() - start).toBeLessThan(2000);
+	});
+
+	it('still treats engagement counters as noise', () => {
+		expect(isBoring(`${pad}\n\n1,204 comments`, `${pad}\n\n1,310 comments`)).toBe(true);
+	});
+
+	it('still treats punctuation-only tweaks in long text as noise', () => {
+		expect(isBoring(`${pad}He left - quickly.`, `${pad}He left — quickly.`)).toBe(true);
+	});
+});
+
 describe('isPureAddition', () => {
 	it('true for a pure append', () => {
 		expect(isPureAddition('Entry one. Entry two.', 'Entry one. Entry two. Entry three.')).toBe(true);

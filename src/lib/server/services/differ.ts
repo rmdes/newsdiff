@@ -33,26 +33,76 @@ function normalizeWhitespace(s: string): string {
 	return s.replace(/\s+/g, ' ').trim();
 }
 
+const MONTH = '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\w*';
+const UNIT = '(?:hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|weeks?|months?)';
+const ABBREV_UNIT = '(?:mo|s|m|h|d|w|y)';
+const LABEL = '[•·\\-–—]?\\s{0,2}\\b(?:last\\s{1,2})?(?:updated|published|posted|modified)\\b\\s{0,2}:?\\s{0,2}';
+const WEEKDAY = '(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day';
+
+// Relative time: "8 HRS ago", "an hour ago", "3 min. ago", "5-min read",
+// "2 hours and 5 mins ago". The ago/read suffix is REQUIRED — a bare
+// "30 months" or "12 years old" is a real figure, not a timestamp.
+const RELATIVE_TIME = new RegExp(
+	`\\b(?:(?:\\d{1,4}|an?)\\s{0,2}-?\\s{0,2}${UNIT}\\b\\.?,?[\\s-]{1,3}(?:and\\s{1,2})?)+(?:ago|read)\\b`,
+	'gi'
+);
+
+// "Updated"/"Published" etc. used as a timestamp LABEL: only when something
+// time-shaped follows. Strips the label (and a weekday) alone — never the rest
+// of the sentence — so "Updated guidance says X" and "posted 5 videos" stay
+// intact and edits after a stamp stay visible.
+const STAMP_LABEL = new RegExp(
+	`${LABEL}(?:(?:on|at)\\s{1,2})?(?:${WEEKDAY},?\\s{1,2})?(?=` +
+		[
+			'(?:at\\s{1,2})?\\d{1,2}:\\d{2}',
+			'\\d{4}-\\d{2}-\\d{2}',
+			'\\d{1,2}/\\d{1,2}/\\d{2,4}',
+			`\\d{1,2}\\s{1,2}${MONTH}`,
+			`${MONTH}\\s{1,2}\\d`,
+			`(?:\\d{1,4}|an?)\\s{0,2}-?\\s{0,2}${UNIT}\\b`,
+			`\\d{1,4}\\s?${ABBREV_UNIT}\\s{1,2}(?:ago|old)\\b`,
+			'today\\b',
+			'yesterday\\b',
+			'just\\s{1,2}now\\b',
+			'moments\\s{1,2}ago\\b'
+		].join('|') +
+		')',
+	'gi'
+);
+
+// A bare abbreviated stamp is only noise right after a label and at the end of
+// its segment: "Updated 3h" yes, "posted 5m in profit" no.
+const LABELED_ABBREV = new RegExp(`${LABEL}\\d{1,4}\\s?${ABBREV_UNIT}\\b(?=\\s{0,2}(?:$|[•·|]))`, 'gim');
+
+// ponytail: bare clock times and calendar dates are still stripped anywhere in
+// the text, so an edit that ONLY changes "3:10 PM" or "March 24" in prose reads
+// as noise — as does one that only changes a relative "N days ago". Narrowing
+// that needs position awareness (stamp lines vs body).
 function stripTime(s: string): string {
 	return s
-		// Relative times: "8 HRS ago", "3 hours ago", "2 mins ago", "5 minutes read"
-		.replace(/\d+\s*(hrs?|hours?|mins?|minutes?|secs?|seconds?|days?|weeks?|months?)\s*(ago|read|old)?/gi, '')
+		// Collapse runs of horizontal whitespace so the bounded quantifiers below hold.
+		.replace(/[ \t]+/g, ' ')
+		.replace(LABELED_ABBREV, ' ')
+		.replace(STAMP_LABEL, ' ')
+		.replace(RELATIVE_TIME, '')
+		.replace(/\b(?:just now|moments ago)\b/gi, '')
 		// Abbreviated relative times ("16m ago", "2h ago", "1d ago") — ago/old required
-		.replace(/\b\d+\s*(?:mo|s|m|h|d|w|y)\s+(?:ago|old)\b/gi, '')
-		// Absolute times: "12:34", "3:10 PM"
-		.replace(/\b\d{1,2}:\d{2}\s*(AM|PM)?\b/gi, '')
+		.replace(/\b\d{1,4} ?(?:mo|s|m|h|d|w|y) (?:ago|old)\b/gi, '')
+		// Engagement counters on a line of their own: "123 views", "1,204 comments".
+		// Inline figures ("sold 1,000 shares") are real content.
+		.replace(/^ ?\d[\d.,]{0,15} ?[km]? ?(?:views?|comments?|shares?|likes?|replies|reactions?) ?$/gim, '')
+		// Absolute times: "12:34", "at 3:10 PM"
+		.replace(/(?:\bat )?\b\d{1,2}:\d{2} ?(AM|PM)?\b/gi, '')
 		// ISO dates
 		.replace(/\b\d{4}-\d{2}-\d{2}\b/g, '')
 		// European/US dates
 		.replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, '')
 		// "Mar 24", "March 24, 2026"
-		.replace(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*\s+\d{1,2}(?:,?\s*\d{4})?\b/gi, '')
+		.replace(new RegExp(`\\b${MONTH}\\s{1,2}\\d{1,2}(?:,?\\s{0,2}\\d{4})?\\b`, 'gi'), '')
 		// "24 March 2026"
-		.replace(/\b\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\w*(?:\s+\d{4})?\b/gi, '')
-		// "Updated/Published/Posted/Modified ..." clauses
-		.replace(/[•·\-–—]?\s*(?:updated|published|posted|modified|last\s+modified)\s*:?\s*[^\n.]*/gi, '')
+		.replace(new RegExp(`\\b\\d{1,2}\\s{1,2}${MONTH}(?:\\s{1,2}\\d{4})?\\b`, 'gi'), '')
 		// Timezone tokens
-		.replace(/\b(?:GMT|UTC|EST|CST|MST|PST|CET|CEST|BST|IST|JST|KST|AEST|AEDT)[+-]?\d*\b/gi, '');
+		.replace(/\b(?:GMT|UTC|EST|CST|MST|PST|CET|CEST|BST|IST|JST|KST|AEST|AEDT)[+-]?\d{0,4}\b/gi, '');
 }
 
 /** Normalize for change comparison: collapse whitespace AND strip timestamps. */
@@ -63,7 +113,7 @@ function normalizeForCompare(s: string): string {
 /**
  * Determines if a diff is "boring" — not worth showing to users.
  * Boring diffs include: whitespace-only, timestamp/time-ago changes,
- * tiny numeric changes, and other noise patterns.
+ * engagement counters, and tiny punctuation-only tweaks.
  */
 export function isBoring(oldText: string, newText: string): boolean {
 	// Whitespace-only changes
@@ -72,18 +122,13 @@ export function isBoring(oldText: string, newText: string): boolean {
 	// Equal once timestamps/relative-times/update-metadata are stripped
 	if (normalizeForCompare(oldText) === normalizeForCompare(newText)) return true;
 
-	// Very small changes in large text that are only numbers/punctuation
+	// Very small punctuation-only changes in large text. Digits are deliberately
+	// NOT noise here: "12 dead" -> "48 dead" is exactly what this app is for.
 	const changes = diffWords(oldText, newText);
-	const added = changes.filter((c) => c.added);
-	const removed = changes.filter((c) => c.removed);
-	const totalChanged =
-		added.reduce((s, c) => s + c.value.length, 0) + removed.reduce((s, c) => s + c.value.length, 0);
+	const changedText = changes.filter((c) => c.added || c.removed).map((c) => c.value).join('');
 	const totalLength = Math.max(oldText.length, newText.length);
 
-	if (totalChanged <= 10 && totalLength > 200) {
-		const allChangedText = [...added, ...removed].map((c) => c.value).join('');
-		if (/^[\d\s.,;:!?/\-–—]+$/.test(allChangedText)) return true;
-	}
+	if (changedText.length <= 10 && totalLength > 200 && /^[\s.,;:!?/\-–—]+$/.test(changedText)) return true;
 
 	return false;
 }

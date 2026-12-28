@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const USER_AGENT = 'NewsDiff/0.1 (+https://github.com/rmdes/newsdiff; WebSub subscriber)';
 
@@ -66,4 +66,29 @@ export async function unsubscribeFromHub(params: {
 		body: body.toString(),
 		signal: AbortSignal.timeout(15000)
 	}).catch(() => {});
+}
+
+/** Algorithms the WebSub spec allows in X-Hub-Signature. */
+const HUB_SIGNATURE_ALGORITHMS = new Set(['sha1', 'sha256', 'sha384', 'sha512']);
+
+/**
+ * Verify a hub's content-delivery signature ("X-Hub-Signature: <algo>=<hex>").
+ * Fails closed: no stored secret, no header, an unknown algorithm or a
+ * malformed value are all rejections. We always subscribe with a secret, so an
+ * unsigned push can never be legitimate.
+ */
+export function verifyHubSignature(body: Buffer, header: string | null, secret: string | null): boolean {
+	if (!secret || !header) return false;
+
+	const separator = header.indexOf('=');
+	if (separator === -1) return false;
+	const algorithm = header.slice(0, separator).toLowerCase();
+	if (!HUB_SIGNATURE_ALGORITHMS.has(algorithm)) return false;
+
+	const expected = createHmac(algorithm, secret).update(body).digest();
+	const hex = header.slice(separator + 1);
+	// Buffer.from(…, 'hex') silently stops at the first bad character.
+	if (!/^[0-9a-f]+$/i.test(hex)) return false;
+	const received = Buffer.from(hex, 'hex');
+	return received.length === expected.length && timingSafeEqual(received, expected);
 }

@@ -1,12 +1,12 @@
 import type { RequestHandler } from './$types';
 import { error } from '@sveltejs/kit';
-import { createHmac } from 'node:crypto';
 import { db } from '$lib/server/db';
 import { feeds, articles, versions, diffs } from '$lib/server/db/schema';
 import { eq, desc } from 'drizzle-orm';
 import { parseFeedItems } from '$lib/server/services/feed-parser';
 import { extractArticle, computeHash, LIVE_BLOG_SNAPSHOT_MS } from '$lib/server/services/extractor';
 import { evaluateChange } from '$lib/server/services/differ';
+import { verifyHubSignature } from '$lib/server/services/websub';
 
 /**
  * WebSub verification callback (GET).
@@ -60,19 +60,15 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	const feed = await db.query.feeds.findFirst({ where: eq(feeds.id, feedId) });
 	if (!feed || !feed.isActive) throw error(404, 'Feed not found');
 
-	// Verify HMAC signature if we have a secret
-	const body = await request.text();
-	if (feed.hubSecret) {
-		const signature = request.headers.get('x-hub-signature');
-		if (signature) {
-			const [algo, sig] = signature.split('=');
-			const expected = createHmac(algo || 'sha256', feed.hubSecret).update(body).digest('hex');
-			if (sig !== expected) {
-				console.warn(`WebSub: HMAC signature mismatch for feed ${feedId}`);
-				throw error(403, 'Invalid signature');
-			}
-		}
+	// Every push must carry a valid HMAC of the raw body. Unsigned pushes are
+	// rejected: this endpoint fetches the URLs in the body and can post publicly.
+	const rawBody = Buffer.from(await request.arrayBuffer());
+	if (!verifyHubSignature(rawBody, request.headers.get('x-hub-signature'), feed.hubSecret)) {
+		console.warn(`WebSub: rejected push for feed ${feedId} (missing or invalid signature)`);
+		throw error(403, 'Invalid signature');
 	}
+	// TextDecoder (unlike Buffer#toString) drops a UTF-8 BOM, as request.text() did.
+	const body = new TextDecoder().decode(rawBody);
 
 	console.log(`WebSub: received push for feed ${feedId} (${feed.name})`);
 
