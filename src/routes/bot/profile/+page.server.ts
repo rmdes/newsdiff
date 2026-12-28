@@ -5,7 +5,7 @@ import { reloadBotProfile, getBotSession } from '../../../bot/index';
 import { db } from '$lib/server/db';
 import { diffs, socialPosts } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
-import { getRedisConnection } from '$lib/server/workers/connection';
+import { createQueues } from '$lib/server/workers/queues';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -157,16 +157,13 @@ export const actions = {
 		const diffResult = await db.delete(diffs).returning({ id: diffs.id });
 		console.log(`Cleared ${diffResult.length} diffs DB records`);
 
-		// 3. Flush the BullMQ syndicate queue from Redis
+		// 3. Drop pending syndication jobs (waiting + delayed) so nothing posts afterwards
 		let queueKeysCleared = 0;
 		try {
-			const redis = getRedisConnection();
-			const keys = await redis.keys('bull:syndicate:*');
-			if (keys.length > 0) {
-				await redis.del(...keys);
-			}
-			queueKeysCleared = keys.length;
-			console.log(`Cleared ${queueKeysCleared} syndicate queue keys from Redis`);
+			const { syndicateQueue } = createQueues();
+			queueKeysCleared = await syndicateQueue.getJobCountByTypes('waiting', 'delayed', 'prioritized');
+			await syndicateQueue.drain(true);
+			console.log(`Cleared ${queueKeysCleared} pending syndicate jobs`);
 		} catch (err: any) {
 			console.error('Failed to clear syndicate queue:', err.message);
 		}
