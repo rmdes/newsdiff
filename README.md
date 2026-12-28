@@ -90,6 +90,8 @@ The ActivityPub bot server runs on port 8001. An nginx reverse proxy routes Acti
 
 `/feeds` (including the sitemap importer) and `/bot/profile` are admin pages. Outside Cloudron they are protected by HTTP Basic auth: set `ADMIN_PASSWORD` and log in with any username and that password. **Without `ADMIN_PASSWORD` the admin pages are disabled** (they answer 403) rather than left open. Serve the app over HTTPS so the password is not sent in clear text. On Cloudron, OIDC is used instead and `ADMIN_PASSWORD` is ignored.
 
+Wrong passwords are throttled per client address (10 a minute; once exceeded, even the right password is refused until the minute is up). Behind a reverse proxy the app only sees the proxy's address unless you set `ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH` (the number of trusted proxies in front of the app); without them all visitors share one bucket, so someone guessing passwords can lock you out for as long as they keep trying.
+
 ## Development
 
 ```bash
@@ -101,20 +103,20 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-150 tests across 11 test files covering all core services:
+159 tests across 11 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
 | `differ` | 68 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
 | `extractor` | 16 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
-| `websub` | 16 | Subscription params, push signature verification, lease renewal |
-| `auth` | 11 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
+| `websub` | 20 | Subscription params, push signature verification, lease renewal |
+| `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
 | `feed-parser` | 10 | RSS, Atom, JSON Feed parsing, hub discovery (WebSub) |
 | `atom-builder` | 7 | XML generation, escaping, self links |
 | `bluesky` | 5 | Post construction, config check, character limits |
 | `schema` | 5 | Database schema validation |
-| `thread` | 5 | Reply/root selection for social threads |
-| `rate-limit` | 4 | Allow/block/reset/key isolation |
+| `thread` | 6 | Reply/root selection for social threads |
+| `rate-limit` | 6 | Allow/block/reset/key isolation |
 | `card-generator` | 3 | Diff card image generation, alt text |
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.

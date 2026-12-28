@@ -117,6 +117,17 @@ export function parseSessionCookie(cookieHeader: string | null): { email: string
  *    username). Serve it over HTTPS.
  * With neither configured the admin pages are disabled, never open.
  */
+const ADMIN_ROUTES = ['/feeds', '/bot/profile'];
+
+/**
+ * Is this an admin route? Takes the RESOLVED route id (event.route.id), never
+ * the raw URL path: the router decodes percent-escapes, so "/%66eeds" reaches
+ * /feeds while a check on the raw path would wave it through.
+ */
+export function isAdminRoute(routeId: string | null): boolean {
+	return routeId !== null && ADMIN_ROUTES.some((route) => routeId === route || routeId.startsWith(`${route}/`));
+}
+
 export type AdminAccess =
 	| { status: 'granted'; user?: { email: string; name: string } }
 	| { status: 'login' } // OIDC: redirect to the login flow

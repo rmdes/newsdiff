@@ -117,3 +117,20 @@ describe('checkAdminAccess', () => {
 		expect(checkAdminAccess(headers({ authorization: basic('admin', 'pw') })).status).toBe('login');
 	});
 });
+
+describe('isAdminRoute', () => {
+	it('matches admin routes by resolved route id', async () => {
+		const { isAdminRoute } = await import('../auth');
+		expect(isAdminRoute('/feeds')).toBe(true);
+		expect(isAdminRoute('/feeds/import')).toBe(true);
+		expect(isAdminRoute('/bot/profile')).toBe(true);
+	});
+
+	it('does not match public routes that merely share a prefix', async () => {
+		const { isAdminRoute } = await import('../auth');
+		expect(isAdminRoute('/feed/[feedId]/atom.xml')).toBe(false);
+		expect(isAdminRoute('/bot-images/[...path]')).toBe(false);
+		expect(isAdminRoute('/')).toBe(false);
+		expect(isAdminRoute(null)).toBe(false);
+	});
+});
