@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Mock the env vars before importing
 beforeEach(() => {
@@ -60,5 +60,60 @@ describe('session cookies', () => {
 		const clear = clearSessionCookie();
 		expect(clear).toContain('Max-Age=0');
 		expect(clear).toContain('newsdiff_session=');
+	});
+});
+
+describe('checkAdminAccess', () => {
+	const basic = (user: string, pass: string) => `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
+	const headers = (init: Record<string, string> = {}) => new Headers(init);
+
+	afterEach(() => vi.unstubAllEnvs());
+
+	function noOidc() {
+		vi.stubEnv('CLOUDRON_OIDC_ISSUER', '');
+		vi.stubEnv('CLOUDRON_OIDC_CLIENT_ID', '');
+	}
+
+	it('is disabled when neither OIDC nor ADMIN_PASSWORD is configured', async () => {
+		const { checkAdminAccess } = await import('../auth');
+		noOidc();
+		vi.stubEnv('ADMIN_PASSWORD', '');
+		expect(checkAdminAccess(headers()).status).toBe('disabled');
+		expect(checkAdminAccess(headers({ authorization: basic('admin', '') })).status).toBe('disabled');
+	});
+
+	it('password mode: challenges without credentials', async () => {
+		const { checkAdminAccess } = await import('../auth');
+		noOidc();
+		vi.stubEnv('ADMIN_PASSWORD', 'correct horse');
+		expect(checkAdminAccess(headers()).status).toBe('challenge');
+	});
+
+	it('password mode: grants the right password, rejects wrong or malformed ones', async () => {
+		const { checkAdminAccess } = await import('../auth');
+		noOidc();
+		vi.stubEnv('ADMIN_PASSWORD', 'correct horse: battery');
+		expect(checkAdminAccess(headers({ authorization: basic('admin', 'correct horse: battery') })).status).toBe('granted');
+		expect(checkAdminAccess(headers({ authorization: basic('admin', 'wrong') })).status).toBe('rejected');
+		expect(checkAdminAccess(headers({ authorization: basic('admin', 'correct horse: batter') })).status).toBe('rejected');
+		expect(checkAdminAccess(headers({ authorization: 'Basic !!!not-base64' })).status).toBe('rejected');
+		expect(checkAdminAccess(headers({ authorization: 'Bearer correct horse: battery' })).status).toBe('rejected');
+		expect(checkAdminAccess(headers({ authorization: `Basic ${Buffer.from('no-colon').toString('base64')}` })).status).toBe('rejected');
+	});
+
+	it('OIDC mode: a valid session is granted, anything else is sent to login', async () => {
+		const { checkAdminAccess, createSessionCookie } = await import('../auth');
+		vi.stubEnv('CLOUDRON_OIDC_ISSUER', 'https://my.example');
+		vi.stubEnv('CLOUDRON_OIDC_CLIENT_ID', 'cid');
+		vi.stubEnv('CLOUDRON_OIDC_CLIENT_SECRET', 'secret');
+		vi.stubEnv('ADMIN_PASSWORD', 'pw');
+
+		const cookie = createSessionCookie({ email: 'a@b.c', name: 'A' }).split(';')[0];
+		const granted = checkAdminAccess(headers({ cookie }));
+		expect(granted).toEqual({ status: 'granted', user: { email: 'a@b.c', name: 'A' } });
+
+		expect(checkAdminAccess(headers()).status).toBe('login');
+		// The password is not a back door around OIDC
+		expect(checkAdminAccess(headers({ authorization: basic('admin', 'pw') })).status).toBe('login');
 	});
 });

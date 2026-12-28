@@ -15,11 +15,11 @@ Draws inspiration from [newsdiffs](https://github.com/danielsci/newsdiffs), [dif
 - Internet Archive integration — each version archived to the Wayback Machine
 - Atom output feeds: `/feed.xml` (all diffs), `/feed/{feedId}.xml` (per source), `/article/{id}/feed.xml` (per article)
 - Web Share API on mobile, share dropdown on desktop
-- "Boring" diff detection — skips timestamp-only changes and minor numeric updates
+- "Boring" diff detection — skips timestamp-only changes, engagement counters and punctuation-only tweaks
 - WebSub support — instant push updates from hubs, with polling as fallback
 - Sitemap import — seed baseline versions for an entire site so future edits are detected
 - Rate-limited syndication (configurable, default: 1 post per 5 minutes)
-- OIDC-protected feed management, bot profile editor, and sitemap importer
+- Protected feed management, bot profile editor, and sitemap importer (OIDC on Cloudron, admin password elsewhere)
 
 ## Tech Stack
 
@@ -84,7 +84,11 @@ npm run build
 node build/index.js
 ```
 
-The ActivityPub bot server runs on port 8001. An nginx reverse proxy (see `nginx.conf.template`) routes ActivityPub paths to Botkit and everything else to SvelteKit on port 3000.
+The ActivityPub bot server runs on port 8001. An nginx reverse proxy routes ActivityPub paths to Botkit and everything else to SvelteKit on port 3000 — see [newsdiff-deploy](https://github.com/rmdes/newsdiff-deploy) for a ready-made Docker Compose stack with that nginx config.
+
+### Admin access
+
+`/feeds` (including the sitemap importer) and `/bot/profile` are admin pages. Outside Cloudron they are protected by HTTP Basic auth: set `ADMIN_PASSWORD` and log in with any username and that password. **Without `ADMIN_PASSWORD` the admin pages are disabled** (they answer 403) rather than left open. Serve the app over HTTPS so the password is not sent in clear text. On Cloudron, OIDC is used instead and `ADMIN_PASSWORD` is ignored.
 
 ## Development
 
@@ -97,20 +101,21 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-64 tests across 10 test files covering all core services:
+150 tests across 11 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
-| `differ` | 16 | Word-level diffing, boring detection (timestamps, relative times, date changes) |
+| `differ` | 68 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
+| `extractor` | 16 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
+| `websub` | 16 | Subscription params, push signature verification, lease renewal |
+| `auth` | 11 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
 | `feed-parser` | 10 | RSS, Atom, JSON Feed parsing, hub discovery (WebSub) |
-| `bluesky` | 6 | Post construction, config check, character limits |
-| `auth` | 5 | Session cookies, HMAC signing, tampering, expiry, OIDC check |
-| `atom-builder` | 4 | XML generation, escaping, self links |
+| `atom-builder` | 7 | XML generation, escaping, self links |
+| `bluesky` | 5 | Post construction, config check, character limits |
+| `schema` | 5 | Database schema validation |
+| `thread` | 5 | Reply/root selection for social threads |
 | `rate-limit` | 4 | Allow/block/reset/key isolation |
-| `extractor` | 3 | Content extraction (Defuddle/Readability), feed-listing rejection |
 | `card-generator` | 3 | Diff card image generation, alt text |
-| `websub` | 3 | Subscription params, error handling |
-| `schema` | 10 | Database schema validation |
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.
 

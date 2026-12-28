@@ -41,16 +41,23 @@ npm install          # Install dependencies
 npm run dev          # Development server
 npm run build        # Production build
 npm run migrate      # Run database migrations
-npm test             # Run 64 unit tests (Vitest)
+npm test             # Run unit tests (Vitest)
 ```
 
 ## Test Coverage
 
-64 tests across 10 files. Run with `npm test`.
+150 tests across 11 files. Run with `npm test`.
 
-Covered modules: `differ` (16), `feed-parser` (10), `schema` (10), `bluesky` (6), `auth` (5), `atom-builder` (4), `rate-limit` (4), `extractor` (3), `card-generator` (3), `websub` (3).
+Covered modules: `differ` (68), `extractor` (16), `websub` (16), `auth` (11), `feed-parser` (10), `atom-builder` (7), `bluesky` (5), `schema` (5), `thread` (5), `rate-limit` (4), `card-generator` (3).
 
 Not unit-tested (integration): `feed-poller`, `syndicator`, `bot/index.ts` — these require Redis/Postgres and are tested against the live deployment.
+
+## Deployment
+
+Two targets, both run the web app and the ActivityPub bot as **separate processes** sharing Redis and the config directory:
+
+- **Cloudron** (`rmdes/cloudron-newsdiff`, app as a git submodule): `start.sh`, `CloudronManifest.json`, nginx config and the Cloudron Dockerfile live there. Admin pages are protected by the OIDC addon.
+- **Docker Compose** (`rmdes/newsdiff-deploy`): `app` and `bot` are separate containers. There is no OIDC; admin pages need `ADMIN_PASSWORD` (HTTP Basic auth) and are disabled without it.
 
 ## Project Structure
 
@@ -64,9 +71,7 @@ src/
     components/       # Svelte UI components
   routes/             # SvelteKit pages and API routes
 static/               # Static assets
-CloudronManifest.json # Cloudron app manifest
-Dockerfile            # Cloudron deployment image
-start.sh              # Cloudron startup script
+Dockerfile            # Generic image (used by the Docker Compose stack)
 ```
 
 ---

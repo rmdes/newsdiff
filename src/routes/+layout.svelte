@@ -47,8 +47,8 @@
 		</a>
 		<nav class="nav-links">
 			<a href="/about" data-sveltekit-preload-data="hover">About</a>
-			<a href="/feeds" data-sveltekit-preload-data="hover">Feeds</a>
-			<a href="/bot/profile" data-sveltekit-preload-data="hover">Bot</a>
+			<a href="/feeds" data-sveltekit-reload>Feeds</a>
+			<a href="/bot/profile" data-sveltekit-reload>Bot</a>
 		</nav>
 	</div>
 </header>

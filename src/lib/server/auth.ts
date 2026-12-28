@@ -1,5 +1,5 @@
 import * as client from 'openid-client';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 let config: client.Configuration | null = null;
 let configPromise: Promise<client.Configuration> | null = null;
@@ -108,4 +108,42 @@ export function parseSessionCookie(cookieHeader: string | null): { email: string
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * Who may use the admin pages (/feeds, /bot/profile). Two modes:
+ *  - Cloudron: OIDC session cookie (the oidc addon injects CLOUDRON_OIDC_*).
+ *  - Docker stack / self-hosted: HTTP Basic auth against ADMIN_PASSWORD (any
+ *    username). Serve it over HTTPS.
+ * With neither configured the admin pages are disabled, never open.
+ */
+export type AdminAccess =
+	| { status: 'granted'; user?: { email: string; name: string } }
+	| { status: 'login' } // OIDC: redirect to the login flow
+	| { status: 'challenge' } // password: no credentials sent yet
+	| { status: 'rejected' } // password: wrong or malformed credentials
+	| { status: 'disabled' };
+
+export function checkAdminAccess(headers: Headers): AdminAccess {
+	if (isOidcEnabled()) {
+		const user = parseSessionCookie(headers.get('cookie'));
+		return user ? { status: 'granted', user } : { status: 'login' };
+	}
+
+	const adminPassword = process.env.ADMIN_PASSWORD;
+	if (!adminPassword) return { status: 'disabled' };
+
+	const authorization = headers.get('authorization');
+	if (!authorization) return { status: 'challenge' };
+
+	const [scheme, encoded] = authorization.split(' ');
+	if (scheme?.toLowerCase() !== 'basic' || !encoded) return { status: 'rejected' };
+	const credentials = Buffer.from(encoded, 'base64').toString('utf8');
+	const separator = credentials.indexOf(':');
+	if (separator === -1) return { status: 'rejected' };
+
+	// Hash both sides so the comparison is constant-time whatever their lengths.
+	const digest = (value: string) => createHash('sha256').update(value).digest();
+	const matches = timingSafeEqual(digest(credentials.slice(separator + 1)), digest(adminPassword));
+	return matches ? { status: 'granted' } : { status: 'rejected' };
 }
