@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
-import { subscribeToHub, verifyHubSignature } from './websub';
+import { subscribeToHub, verifyHubSignature, needsHubSubscription } from './websub';
 
 describe('subscribeToHub', () => {
 	it('sends correct subscription parameters', async () => {
@@ -95,5 +95,33 @@ describe('verifyHubSignature', () => {
 		expect(verifyHubSignature(body, '', secret)).toBe(false);
 		expect(verifyHubSignature(body, `${sign('sha256')}zz`, secret)).toBe(false);
 		expect(verifyHubSignature(body, `${sign('sha256')} junk`, secret)).toBe(false);
+	});
+});
+
+describe('needsHubSubscription', () => {
+	const now = Date.UTC(2026, 0, 10);
+	const DAY = 86_400_000;
+	const hub = 'https://hub.example.com/';
+
+	it('is false when the feed advertises no hub', () => {
+		expect(needsHubSubscription({ hubUrl: hub, hubLeaseExpiry: null }, null, now)).toBe(false);
+	});
+
+	it('subscribes to a newly discovered or changed hub', () => {
+		expect(needsHubSubscription({ hubUrl: null, hubLeaseExpiry: null }, hub, now)).toBe(true);
+		expect(needsHubSubscription({ hubUrl: 'https://old.example/', hubLeaseExpiry: new Date(now + 9 * DAY) }, hub, now)).toBe(true);
+	});
+
+	it('leaves a subscription with plenty of lease left alone', () => {
+		expect(needsHubSubscription({ hubUrl: hub, hubLeaseExpiry: new Date(now + 5 * DAY) }, hub, now)).toBe(false);
+	});
+
+	it('renews when the lease is within a day of expiring, or already expired', () => {
+		expect(needsHubSubscription({ hubUrl: hub, hubLeaseExpiry: new Date(now + DAY / 2) }, hub, now)).toBe(true);
+		expect(needsHubSubscription({ hubUrl: hub, hubLeaseExpiry: new Date(now - DAY) }, hub, now)).toBe(true);
+	});
+
+	it('does not re-request while the hub has not confirmed yet (no expiry recorded)', () => {
+		expect(needsHubSubscription({ hubUrl: hub, hubLeaseExpiry: null }, hub, now)).toBe(false);
 	});
 });

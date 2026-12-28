@@ -7,6 +7,7 @@ import { fetchAndParseFeed } from '../services/feed-parser';
 import { extractArticle, computeHash, LIVE_BLOG_SNAPSHOT_MS } from '../services/extractor';
 import { evaluateChange } from '../services/differ';
 import { archiveUrl, isArchiveEnabled } from '../services/archive';
+import { subscribeToHub, needsHubSubscription, HUB_RENEW_BEFORE_MS } from '../services/websub';
 
 export interface FeedPollJobData {
 	feedId: number;
@@ -190,13 +191,20 @@ async function pollFeed(job: Job<FeedPollJobData>) {
 			lastSuccessAt: new Date()
 		};
 
-		// WebSub: if a hub was discovered and we're not already subscribed, subscribe
-		if (hubUrl && hubUrl !== feed.hubUrl) {
+		// WebSub: subscribe to a newly advertised hub, or renew a lease about to expire
+		if (needsHubSubscription(feed, hubUrl)) {
 			try {
-				const { subscribeToHub } = await import('../services/websub');
+				// Written BEFORE the request so the hub's verification callback (which
+				// records the real expiry) always lands after it. If the hub never
+				// confirms, this doubles as a retry throttle: one attempt per day.
+				await db
+					.update(feeds)
+					.set({ hubLeaseExpiry: new Date(Date.now() + 2 * HUB_RENEW_BEFORE_MS) })
+					.where(eq(feeds.id, feedId));
+
 				const origin = process.env.ORIGIN || process.env.BOT_ORIGIN || '';
 				const callbackUrl = `${origin}/api/websub/${feedId}`;
-				const { secret } = await subscribeToHub({ hubUrl, feedUrl, callbackUrl });
+				const { secret } = await subscribeToHub({ hubUrl: hubUrl!, feedUrl, callbackUrl });
 				feedUpdates.hubUrl = hubUrl;
 				feedUpdates.hubSecret = secret;
 				console.log(`WebSub: subscribed feed ${feedId} (${feed.name}) to hub ${hubUrl}`);

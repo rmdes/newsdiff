@@ -92,3 +92,21 @@ export function verifyHubSignature(body: Buffer, header: string | null, secret: 
 	const received = Buffer.from(hex, 'hex');
 	return received.length === expected.length && timingSafeEqual(received, expected);
 }
+
+/** Renew a hub lease once it is this close to expiring. */
+export const HUB_RENEW_BEFORE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Should we (re)subscribe to the hub a feed advertises? Yes for a new or
+ * changed hub, and for a confirmed lease that is about to run out. A
+ * subscription the hub has not confirmed yet (no expiry) is left alone.
+ */
+export function needsHubSubscription(
+	feed: { hubUrl: string | null; hubLeaseExpiry: Date | null },
+	discoveredHubUrl: string | null,
+	now: number = Date.now()
+): boolean {
+	if (!discoveredHubUrl) return false;
+	if (discoveredHubUrl !== feed.hubUrl) return true;
+	return feed.hubLeaseExpiry !== null && feed.hubLeaseExpiry.getTime() - now < HUB_RENEW_BEFORE_MS;
+}
