@@ -3,7 +3,8 @@
  *
  * Diffs keep the verdict they got when they were recorded, so after the filter
  * changes, old diffs can be wrongly hidden (or wrongly shown) on the site.
- * This only rewrites diffs.is_boring — it never posts or re-syndicates anything.
+ * A diff whose verdict flips is rewritten as the current filter sees it (flag,
+ * diff HTML, counts) — it never posts or re-syndicates anything.
  *
  * Dry run (default) prints what would change; pass --apply to write.
  *
@@ -36,7 +37,7 @@ async function main() {
 		if (batch.length === 0) break;
 
 		for (const diff of batch) {
-			const { isBoring } = evaluateChange(
+			const change = evaluateChange(
 				diff.oldVersion.title,
 				diff.oldVersion.contentText,
 				diff.newVersion.title,
@@ -47,6 +48,7 @@ async function main() {
 					isLiveBlog: diff.article.isLiveBlog
 				}
 			);
+			const { isBoring } = change;
 			if (isBoring === diff.isBoring) continue;
 
 			if (isBoring) flipped.nowBoring++;
@@ -54,7 +56,18 @@ async function main() {
 			if (examples.length < MAX_EXAMPLES) {
 				examples.push(`  diff ${diff.id}: ${isBoring ? 'visible -> boring' : 'boring -> visible'}  "${diff.newVersion.title ?? 'Untitled'}"`);
 			}
-			if (apply) await db.update(diffs).set({ isBoring }).where(eq(diffs.id, diff.id));
+			// Write the whole verdict: the stored HTML may lack a title block the
+			// current filter now counts as the change.
+			if (apply) {
+				await db.update(diffs).set({
+					isBoring,
+					titleChanged: change.titleChanged,
+					contentChanged: change.contentChanged,
+					diffHtml: change.diffHtml,
+					charsAdded: change.charsAdded,
+					charsRemoved: change.charsRemoved
+				}).where(eq(diffs.id, diff.id));
+			}
 		}
 
 		checked += batch.length;

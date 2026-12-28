@@ -139,8 +139,8 @@ describe('needsHubSubscription', () => {
 		expect(needsHubSubscription({ hubUrl: hub, hubLeaseExpiry: new Date(now - DAY) }, hub, now)).toBe(true);
 	});
 
-	it('does not re-request while the hub has not confirmed yet (no expiry recorded)', () => {
-		expect(needsHubSubscription({ hubUrl: hub, hubLeaseExpiry: null }, hub, now)).toBe(false);
+	it('re-requests a subscription that has no expiry recorded (made before leases were tracked)', () => {
+		expect(needsHubSubscription({ hubUrl: hub, hubLeaseExpiry: null }, hub, now)).toBe(true);
 	});
 });
 

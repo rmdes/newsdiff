@@ -45,7 +45,7 @@ async function fetchWithUA(url: string): Promise<Response> {
 export async function processArticle(
 	articleUrl: string,
 	feed: typeof feeds.$inferSelect,
-	options: { syndicate?: boolean } = {}
+	options: { syndicate?: boolean; sameUrlOnly?: boolean } = {}
 ) {
 	const maySyndicate = options.syndicate ?? true;
 	const response = await fetchWithUA(articleUrl);
@@ -59,6 +59,10 @@ export async function processArticle(
 
 	// Use the final URL after redirects (e.g., http:// -> https://)
 	const finalUrl = response.url || articleUrl;
+
+	// A re-checked article that now redirects (removed -> homepage, login or
+	// consent page) must not turn the redirect target into a tracked article.
+	if (options.sameUrlOnly && finalUrl !== articleUrl) return;
 
 	const extracted = await extractArticle(html, finalUrl);
 	if (!extracted) return;
@@ -91,6 +95,7 @@ export async function processArticle(
 		.update(articles)
 		.set({
 			lastCheckedAt: new Date(),
+			lastFetchedAt: new Date(),
 			checkCount: article.checkCount + 1
 		})
 		.where(eq(articles.id, article.id));
@@ -185,14 +190,16 @@ export async function recheckOffFeedArticles(feed: typeof feeds.$inferSelect) {
 	const due = await findArticlesDueForRecheck(feed.id);
 
 	for (const article of due) {
-		const silentFor = article.lastCheckedAt ? Date.now() - article.lastCheckedAt.getTime() : Infinity;
+		// Measured from the last SUCCESSFUL fetch: a failed attempt must not make
+		// an old edit look fresh. Never fetched (e.g. before this column existed) = quiet.
+		const silentFor = article.lastFetchedAt ? Date.now() - article.lastFetchedAt.getTime() : Infinity;
 
 		// Stamp first: a page that now 404s, redirects elsewhere or fails to
 		// extract must not come back as "due" on every single poll.
 		await db.update(articles).set({ lastCheckedAt: new Date() }).where(eq(articles.id, article.id));
 
 		try {
-			await processArticle(article.url, feed, { syndicate: silentFor <= QUIET_CATCH_UP_MS });
+			await processArticle(article.url, feed, { syndicate: silentFor <= QUIET_CATCH_UP_MS, sameUrlOnly: true });
 		} catch (err: any) {
 			console.error(`Failed to re-check article ${article.url}: ${err.message || err}`);
 		}
@@ -255,7 +262,11 @@ async function pollFeed(job: Job<FeedPollJobData>) {
 			}
 		}
 
-		await recheckOffFeedArticles(feed);
+		// Its own failure domain: a re-check problem is not a feed failure and
+		// must not count towards auto-disabling the feed.
+		await recheckOffFeedArticles(feed).catch((err) => {
+			console.error(`Feed "${feed.name}": re-check of off-feed articles failed: ${err.message || err}`);
+		});
 
 		if (articleErrors > 0) {
 			console.log(`Feed ${feed.name}: ${items.length - articleErrors}/${items.length} articles processed (${articleErrors} failed)`);

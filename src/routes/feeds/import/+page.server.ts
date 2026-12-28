@@ -176,7 +176,9 @@ async function importUrl(url: string, feedId: number): Promise<'stored' | 'skipp
 	// Upsert article
 	const [article] = await db
 		.insert(articles)
-		.values({ feedId, url: finalUrl })
+		// Stamped as checked: the page was fetched just now, so an import must not
+		// flood the off-feed re-check queue ahead of articles that are really due.
+		.values({ feedId, url: finalUrl, lastCheckedAt: new Date(), lastFetchedAt: new Date() })
 		.onConflictDoUpdate({ target: articles.url, set: { feedId } })
 		.returning();
 

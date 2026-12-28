@@ -7,13 +7,16 @@ import { articles } from '../db/schema';
  *
  * A feed poll only sees the items currently in the feed, so an article edited
  * after it drops out would never be noticed. Each poll therefore also re-checks
- * a few off-feed articles, tapering with age (age = time since the article was
- * first seen or last changed):
+ * a few off-feed articles, tapering with time since the article was first seen
+ * or last changed:
  *
  *   younger than 2 days   every 3 hours
  *   younger than 7 days   every 12 hours
  *   up to the window      every 3 days
  *   older                 never
+ *
+ * The window counts from first sight only, so a page whose text churns forever
+ * (rotating "most read" blocks) still ages out.
  */
 
 const DEFAULT_WINDOW_DAYS = 30;
@@ -56,7 +59,7 @@ export async function findArticlesDueForRecheck(
 		.from(articles)
 		.where(and(
 			eq(articles.feedId, feedId),
-			sql`${anchor} > now() - make_interval(secs => ${windowDays * 86400})`,
+			sql`${articles.firstSeenAt} > now() - make_interval(secs => ${windowDays * 86400})`,
 			// Articles still in the feed were just checked by this poll, so they
 			// are never due here — no need to know which URLs the feed listed.
 			sql`(${articles.lastCheckedAt} is null or ${articles.lastCheckedAt} < now() - ${interval})`

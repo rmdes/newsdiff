@@ -46,9 +46,9 @@ npm test             # Run unit tests (Vitest)
 
 ## Test Coverage
 
-177 tests across 12 files. Run with `npm test`.
+189 tests across 12 files. Run with `npm test`.
 
-Covered modules: `differ` (81), `extractor` (16), `websub` (21), `auth` (13), `feed-parser` (10), `atom-builder` (7), `bluesky` (5), `schema` (5), `thread` (6), `rate-limit` (6), `card-generator` (3), `recheck` (4).
+Covered modules: `differ` (93), `extractor` (16), `websub` (21), `auth` (13), `feed-parser` (10), `atom-builder` (7), `bluesky` (5), `schema` (5), `thread` (6), `rate-limit` (6), `card-generator` (3), `recheck` (4).
 
 Not unit-tested (integration): `feed-poller`, `syndicator`, `bot/index.ts` — these require Redis/Postgres and are tested against the live deployment.
 

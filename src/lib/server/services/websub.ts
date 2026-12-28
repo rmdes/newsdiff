@@ -114,7 +114,8 @@ export function needsHubSubscription(
 ): boolean {
 	if (!discoveredHubUrl) return false;
 	if (discoveredHubUrl !== feed.hubUrl) return true;
-	return feed.hubLeaseExpiry !== null && feed.hubLeaseExpiry.getTime() - now < HUB_RENEW_BEFORE_MS;
+	// No recorded expiry = subscribed before leases were tracked; ask again.
+	return feed.hubLeaseExpiry === null || feed.hubLeaseExpiry.getTime() - now < HUB_RENEW_BEFORE_MS;
 }
 
 const MIN_RECORDED_LEASE_MS = 2 * HUB_RENEW_BEFORE_MS;

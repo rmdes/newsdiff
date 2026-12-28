@@ -29,6 +29,8 @@ export const articles = pgTable('articles', {
 	url: text('url').notNull().unique(),
 	firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
 	lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+	// Last time the page was actually fetched and extracted (lastCheckedAt also counts failed attempts).
+	lastFetchedAt: timestamp('last_fetched_at', { withTimezone: true }),
 	lastChangedAt: timestamp('last_changed_at', { withTimezone: true }),
 	checkCount: integer('check_count').notNull().default(0),
 	isLiveBlog: boolean('is_live_blog').notNull().default(false)

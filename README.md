@@ -17,7 +17,7 @@ Draws inspiration from [newsdiffs](https://github.com/danielsci/newsdiffs), [dif
 - Web Share API on mobile, share dropdown on desktop
 - "Boring" diff detection — skips timestamp-only changes, engagement counters and punctuation-only tweaks
 - WebSub support — instant push updates from hubs, with polling as fallback
-- Keeps watching after the feed moves on — articles are re-checked for up to 30 days, tapering from every 3 hours to every 3 days (`ARTICLE_RECHECK_DAYS`, `0` disables)
+- Keeps watching after the feed moves on — articles are re-checked for 30 days after they are first seen, tapering from every 3 hours to every 3 days (`ARTICLE_RECHECK_DAYS`, `0` disables)
 - Sitemap import — seed baseline versions for an entire site so future edits are detected
 - Rate-limited syndication (configurable, default: 1 post per 5 minutes)
 - Protected feed management, bot profile editor, and sitemap importer (OIDC on Cloudron, admin password elsewhere)
@@ -111,11 +111,11 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-177 tests across 12 test files covering all core services:
+189 tests across 12 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
-| `differ` | 81 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
+| `differ` | 93 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
 | `extractor` | 16 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
 | `websub` | 21 | Subscription params, push signature verification, lease renewal |
 | `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
