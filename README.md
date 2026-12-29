@@ -132,6 +132,10 @@ npm run migrate # Run DB migrations
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.
 
+### Testing against real outlets
+
+`npm run corpus:collect` saves recent article pages from about 60 news outlets worldwide to a local, git-ignored folder; run it again later and `npm run corpus:replay` shows which articles changed and whether NewsDiff would show or hide each change. Use it before and after touching the extractor or the noise filters. See [scripts/corpus/README.md](scripts/corpus/README.md).
+
 ## Architecture
 
 ```

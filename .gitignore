@@ -28,3 +28,6 @@ newsdiffs/
 
 # Tool logs
 .playwright-mcp/
+
+# Local corpus of fetched news pages (scripts/corpus)
+.corpus/

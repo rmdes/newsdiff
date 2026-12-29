@@ -11,6 +11,8 @@
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"migrate": "tsx src/lib/server/db/migrate.ts",
+		"corpus:collect": "tsx scripts/corpus/collect.ts",
+		"corpus:replay": "tsx scripts/corpus/replay.ts",
 		"generate": "drizzle-kit generate",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"

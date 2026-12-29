@@ -42,6 +42,8 @@ npm run dev          # Development server
 npm run build        # Production build
 npm run migrate      # Run database migrations
 npm test             # Run unit tests (Vitest)
+npm run corpus:collect   # Fetch a round of real article pages from many outlets (local only)
+npm run corpus:replay    # Replay two rounds through extractor + differ + filters
 ```
 
 ## Test Coverage
@@ -49,6 +51,8 @@ npm test             # Run unit tests (Vitest)
 263 tests across 13 files. Run with `npm test`.
 
 Covered modules: `differ` (155), `extractor` (16), `websub` (21), `auth` (13), `feed-parser` (10), `atom-builder` (7), `bluesky` (5), `schema` (5), `thread` (6), `rate-limit` (6), `card-generator` (3), `recheck` (4), `furniture` (12).
+
+**Corpus** (`scripts/corpus/`, see its README): the noise filter, furniture rule and extractor are judged against a local collection of real pages from ~60 outlets worldwide, not against one instance's feeds. Run `corpus:replay` before and after changing any of them; a real edit hidden is a bug.
 
 Not unit-tested (integration): `feed-poller`, `syndicator`, `bot/index.ts` — these require Redis/Postgres and are tested against the live deployment.
 
