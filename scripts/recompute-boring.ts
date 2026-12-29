@@ -49,7 +49,7 @@ async function main() {
 					isLiveBlog: diff.article.isLiveBlog,
 					timeMarks: { old: diff.oldVersion.timeMarks, new: diff.newVersion.timeMarks },
 					// As the feed's articles look now — not as they did when the diff was recorded.
-					furniture: await loadFurniture(diff.article.feed.id, diff.article.id)
+					furniture: await loadFurniture(diff.article.feed.id, diff.article.id, [...(diff.oldVersion.navLines ?? []), ...(diff.newVersion.navLines ?? [])])
 				}
 			);
 			const { isBoring } = change;

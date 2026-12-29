@@ -55,7 +55,13 @@ export function collectTimeMarks(html: string): string[] {
 	} catch {
 		return [];
 	}
-	const document = dom.window.document;
+	const marks = timeMarksOf(dom.window.document);
+	dom.window.close(); // a parsed page is large; do not wait for the collector
+	return marks;
+}
+
+/** As collectTimeMarks, for a page that is already parsed. */
+export function timeMarksOf(document: Document): string[] {
 
 	const marks = new Set<string>();
 	for (const element of document.querySelectorAll('time[datetime]')) {
@@ -74,7 +80,6 @@ export function collectTimeMarks(html: string): string[] {
 		}
 		if (marks.size >= MAX_MARKS) break;
 	}
-	dom.window.close(); // a parsed page is large; do not wait for the collector
 	return [...marks];
 }
 

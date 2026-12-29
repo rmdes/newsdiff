@@ -199,6 +199,7 @@ async function importUrl(url: string, feedId: number): Promise<'stored' | 'skipp
 		contentText: extracted.content,
 		contentHash,
 		timeMarks: extracted.timeMarks,
+		navLines: extracted.navLines,
 		versionNumber: 1
 	});
 

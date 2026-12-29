@@ -22,13 +22,13 @@ const IMAGE_DIR = process.env.IMAGE_DIR || './images';
 type DiffWithVersions = {
 	articleId: number;
 	article: { isLiveBlog: boolean; feed: { id: number; siteName: string | null; ignoreTitleChanges: boolean } };
-	oldVersion: { title: string | null; contentText: string; timeMarks: string[] | null };
-	newVersion: { title: string | null; contentText: string; timeMarks: string[] | null };
+	oldVersion: { title: string | null; contentText: string; timeMarks: string[] | null; navLines: string[] | null };
+	newVersion: { title: string | null; contentText: string; timeMarks: string[] | null; navLines: string[] | null };
 };
 
 /** True when the change is worth showing only if page furniture counts as content. */
 async function isFurnitureOnly(diff: DiffWithVersions): Promise<boolean> {
-	const furniture = await loadFurniture(diff.article.feed.id, diff.articleId);
+	const furniture = await loadFurniture(diff.article.feed.id, diff.articleId, [...(diff.oldVersion.navLines ?? []), ...(diff.newVersion.navLines ?? [])]);
 	if (furniture.size === 0) return false;
 	const judge = (known: ReadonlySet<string> | undefined) =>
 		evaluateChange(diff.oldVersion.title, diff.oldVersion.contentText, diff.newVersion.title, diff.newVersion.contentText, {

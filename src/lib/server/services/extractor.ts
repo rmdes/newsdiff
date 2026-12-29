@@ -2,7 +2,8 @@ import { Readability } from '@mozilla/readability';
 import { JSDOM } from 'jsdom';
 import { mf2 } from 'microformats-parser';
 import { createHash } from 'node:crypto';
-import { collectTimeMarks } from './time-marks';
+import { collectNavLines } from './nav-lines';
+import { timeMarksOf } from './time-marks';
 
 export interface ExtractedArticle {
 	title: string;
@@ -11,9 +12,11 @@ export interface ExtractedArticle {
 	isLiveBlog: boolean;
 	/** Strings the page marks as times (see services/time-marks). */
 	timeMarks: string[];
+	/** Lines that are link text on the page: furniture, if other articles carry them too (see services/nav-lines). */
+	navLines: string[];
 }
 
-type ExtractedContent = Omit<ExtractedArticle, 'isLiveBlog' | 'timeMarks'>;
+type ExtractedContent = Omit<ExtractedArticle, 'isLiveBlog' | 'timeMarks' | 'navLines'>;
 
 /** Coalesce live-blog updates into snapshots at most this often. */
 export const LIVE_BLOG_SNAPSHOT_MS = 30 * 60 * 1000;
@@ -145,7 +148,27 @@ function looksLikeFeedListing(text: string): boolean {
 export async function extractArticle(html: string, url: string): Promise<ExtractedArticle | null> {
 	const content = await extractContent(html, url);
 	if (!content) return null;
-	return { ...content, isLiveBlog: detectLiveBlog(html, url), timeMarks: collectTimeMarks(html) };
+	return { ...content, isLiveBlog: detectLiveBlog(html, url), ...pageEvidence(html, content.content) };
+}
+
+/** What the raw page says about the extracted text: its time stamps and its link text. One parse for both. */
+const MAX_EVIDENCE_HTML_LENGTH = 3_000_000;
+
+function pageEvidence(html: string, content: string): Pick<ExtractedArticle, 'timeMarks' | 'navLines'> {
+	const none = { timeMarks: [], navLines: [] };
+	if (html.length > MAX_EVIDENCE_HTML_LENGTH) return none;
+	let dom;
+	try {
+		dom = new JSDOM(html);
+	} catch {
+		return none;
+	}
+	const document = dom.window.document;
+	// Marked-up posts carry no page chrome, and a link post's links are its content.
+	const isMarkedUpPost = document.querySelector('.h-entry') !== null;
+	const evidence = { timeMarks: timeMarksOf(document), navLines: isMarkedUpPost ? [] : collectNavLines(document, content) };
+	dom.window.close(); // a parsed page is large; do not wait for the collector
+	return evidence;
 }
 
 async function extractContent(html: string, url: string): Promise<ExtractedContent | null> {

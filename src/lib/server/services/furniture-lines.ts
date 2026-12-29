@@ -19,6 +19,13 @@
  */
 const MIN_SHARE = 0.5;
 export const MIN_ARTICLES = 3;
+/**
+ * A rail on only some of a feed's pages (its video pages, say) never reaches
+ * that share. It needs a second witness instead: on its own page the line
+ * belongs to a run of link cards (`navLines`, see services/nav-lines). A shared
+ * paragraph is not a link card, and a link post's own links are not shared.
+ */
+const MIN_ARTICLES_FOR_NAV = 2;
 
 const normalizeLine = (line: string) => line.replace(/\s+/g, ' ').trim();
 
@@ -27,16 +34,18 @@ const normalizeLine = (line: string) => line.replace(/\s+/g, ' ').trim();
  * recent versions' texts and counts once, whichever version has the line — a
  * banner that just vanished from a sibling is still recognised.
  */
-export function sharedLines(otherArticles: readonly (readonly string[])[]): Set<string> {
-	if (otherArticles.length < MIN_ARTICLES) return new Set();
+export function sharedLines(otherArticles: readonly (readonly string[])[], navLines: Iterable<string> = []): Set<string> {
+	if (otherArticles.length < MIN_ARTICLES_FOR_NAV) return new Set();
 	const needed = Math.max(MIN_ARTICLES, Math.ceil(otherArticles.length * MIN_SHARE));
+	const nav = new Set([...navLines].map(normalizeLine));
 
 	const counts = new Map<string, number>();
 	for (const versions of otherArticles) {
 		const lines = new Set(versions.flatMap((text) => text.split('\n').map(normalizeLine)).filter((l) => l.length > 1));
 		for (const line of lines) counts.set(line, (counts.get(line) ?? 0) + 1);
 	}
-	return new Set([...counts].filter(([, count]) => count >= needed).map(([line]) => line));
+	const isFurniture = (line: string, count: number) => count >= needed || (count >= MIN_ARTICLES_FOR_NAV && nav.has(line));
+	return new Set([...counts].filter(([line, count]) => isFurniture(line, count)).map(([line]) => line));
 }
 
 /** Text with furniture lines removed, for comparison only — stored text is never rewritten. */

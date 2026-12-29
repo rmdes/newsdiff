@@ -38,6 +38,29 @@ describe('sharedLines — page furniture is what most of a feed\'s other article
 	});
 });
 
+describe('sharedLines — a rail on only some pages needs a second witness', () => {
+	const rail = 'Eye Opener: Lawmakers question Cuba strikes';
+
+	it('accepts a line two other articles carry when it is link text on this page', () => {
+		expect(sharedLines(feedOf(14, 2, rail), [rail]).has(rail)).toBe(true);
+		expect(sharedLines(feedOf(2, 2, rail), [` ${rail} `]).has(rail)).toBe(true);
+	});
+
+	it('does not accept it from one other article, or when it is not link text', () => {
+		expect(sharedLines(feedOf(14, 1, rail), [rail]).size).toBe(0);
+		expect(sharedLines(feedOf(14, 4, rail)).size).toBe(0);
+	});
+
+	it('keeps a paragraph shared by related stories as content', () => {
+		const shared = 'At least 12 people were killed.';
+		expect(sharedLines(feedOf(14, 5, shared), [rail]).has(shared)).toBe(false);
+	});
+
+	it('keeps a link list of its own as content: nobody else carries it', () => {
+		expect(sharedLines(feedOf(14, 0, rail), ['My bookmark of the day']).size).toBe(0);
+	});
+});
+
 describe('evaluateChange with furniture', () => {
 	const furniture = new Set(['Live: Trump says Cuba a ‘direct threat’ to US', 'Live: Trump says strikes were carried out', 'Alerte info', '01:00']);
 

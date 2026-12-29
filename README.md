@@ -16,7 +16,7 @@ Draws inspiration from [newsdiffs](https://github.com/danielsci/newsdiffs), [dif
 - Atom output feeds: `/feed.xml` (all diffs), `/feed/{feedId}.xml` (per source), `/article/{id}/feed.xml` (per article)
 - Web Share API on mobile, share dropdown on desktop
 - "Boring" diff detection — hides a change only when the whole line that changed is a timestamp ("Updated 3:10 PM", "3 hours ago"), an engagement counter or a tiny punctuation tweak. A date or time inside a headline or sentence is always treated as a real edit; when in doubt, the diff is shown
-- Page furniture is not an edit — a line that at least half of a feed's other recent articles also carry (promo links, "latest news" lists, alert banners) is left out when judging a change
+- Page furniture is not an edit — a line that at least half of a feed's other recent articles also carry (promo links, "latest news" lists, alert banners), or that sits in a rail of link cards on its own page and that two other articles carry, is left out when judging a change
 - Ticking timestamps in any language — a stamp the page marks with `<time datetime>` ("Vor 7 Minuten", "idag 12:59") is ignored while the moment it names is unchanged; a date that actually moves is always shown
 - WebSub support — instant push updates from hubs, with polling as fallback
 - Keeps watching after the feed moves on — articles are re-checked for 30 days after they are first seen, tapering from every 3 hours to every 3 days (`ARTICLE_RECHECK_DAYS`, `0` disables)
@@ -113,12 +113,12 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-296 tests across 14 test files covering all core services:
+308 tests across 14 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
 | `differ` | 166 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
-| `extractor` | 16 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
+| `extractor` | 24 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
 | `websub` | 21 | Subscription params, push signature verification, lease renewal |
 | `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
 | `feed-parser` | 10 | RSS, Atom, JSON Feed parsing, hub discovery (WebSub) |
@@ -129,7 +129,7 @@ npm run migrate # Run DB migrations
 | `rate-limit` | 6 | Allow/block/reset/key isolation |
 | `card-generator` | 3 | Diff card image generation, alt text |
 | `recheck` | 4 | Off-feed re-check window parsing and catch-up threshold |
-| `furniture` | 12 | Page furniture shared across a feed's articles is not an edit |
+| `furniture` | 16 | Page furniture shared across a feed's articles is not an edit |
 | `time-marks` | 22 | A stamp the page marks with `<time datetime>` is noise only while its moment is unchanged |
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.

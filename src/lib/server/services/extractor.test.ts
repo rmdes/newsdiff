@@ -144,3 +144,36 @@ describe('computeHash', () => {
 		expect(computeHash('hello')).not.toBe(computeHash('world'));
 	});
 });
+
+describe('extractArticle — navLines', () => {
+	const story = '<p>The council voted on the measure and it passed by nine votes to four after a long debate in the chamber.</p><p>A second paragraph with a <a href="/x">single link</a> and enough text to be an article body for the extractor.</p>';
+	const page = (extra: string) => `<html><head><title>T</title></head><body><article><h1>T</h1>${story}${extra}</article></body></html>`;
+	const navLinesOf = async (extra: string) => (await extractArticle(page(extra), 'https://example.com/story'))!.navLines;
+
+	it('reports the lines of a rail of link cards, with their durations', async () => {
+		const rail = '<div><ul><li><a href="/a">Rail headline one</a></li><li><a href="/b">Rail headline two</a> 02:44</li><li><a href="/c">Rail headline three</a></li></ul></div>';
+		expect(await navLinesOf(rail)).toEqual(expect.arrayContaining(['Rail headline one', 'Rail headline two 02:44', 'Rail headline three']));
+	});
+
+	it('reports nothing for a page without a rail', async () => {
+		expect(await navLinesOf('')).toEqual([]);
+	});
+
+	const articleText: [string, string][] = [
+		['a linked correction', '<p><a href="/c">Correction: an earlier version overstated the death toll.</a></p>'],
+		['a linked update note', '<p>Update: <a href="/u">Police say the suspect has been released without charge</a></p>'],
+		['a linked quote', '<blockquote><a href="/q">We will not be paying the ransom, she said in a statement.</a></blockquote>'],
+		['a heading with its own permalink', '<h2><a href="#what-we-know">What we know so far about the vote</a></h2>'],
+		['one or two linked lines', '<div><a href="/a">Read the full statement here</a></div><div><a href="/b">See the council minutes</a></div>']
+	];
+	it.each(articleText)('never reports %s', async (_name, html) => {
+		expect(await navLinesOf(html)).toEqual([]);
+	});
+
+	it('stays fast on a page with thousands of links in one block', async () => {
+		const links = Array.from({ length: 6000 }, (_, i) => `<a href="/l${i}">link ${i}</a>`).join(' ');
+		const started = Date.now();
+		await navLinesOf(`<div>${links}</div>`);
+		expect(Date.now() - started).toBeLessThan(5000);
+	});
+});

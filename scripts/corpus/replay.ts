@@ -34,6 +34,7 @@ interface Page {
 	content: string | null;
 	/** Text the page itself marks as a time (services/time-marks). */
 	timeMarks: string[];
+	navLines: string[];
 }
 
 interface Change {
@@ -56,7 +57,7 @@ type Label = 'edit' | 'noise';
 
 const MAX_PAGE_CHARS = 4_000_000;
 /** Files whose change invalidates cached extractions. */
-const EXTRACTION_SOURCES = ['extractor.ts', 'time-marks.ts'];
+const EXTRACTION_SOURCES = ['extractor.ts', 'time-marks.ts', 'nav-lines.ts'];
 const DETAIL_LINES = 6;
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
 
@@ -82,7 +83,8 @@ async function extractOutlet(round: string, outlet: string, urls: UrlMap): Promi
 			title: extracted?.title ?? null,
 			isLiveBlog: extracted?.isLiveBlog ?? false,
 			content: extracted?.content ?? null,
-			timeMarks: extracted?.timeMarks ?? []
+			timeMarks: extracted?.timeMarks ?? [],
+			navLines: extracted?.navLines ?? []
 		});
 	}
 	return pages;
@@ -129,7 +131,7 @@ function findChanges(before: Page[], after: Page[], against?: Judge): { pairs: n
 		const siblings = before
 			.filter((page) => page.outlet === old.outlet && page.index !== old.index && page.content)
 			.map((page) => [page.content!, afterByKey.get(pageKey(page))?.content].filter((text): text is string => !!text));
-		const furniture = sharedLines(siblings);
+		const furniture = sharedLines(siblings, [...old.navLines, ...now.navLines]);
 
 		const verdict = evaluateChange(old.title, old.content, now.title, now.content, {
 			isLiveBlog: now.isLiveBlog,

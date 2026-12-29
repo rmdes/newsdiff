@@ -45,6 +45,8 @@ export const versions = pgTable('versions', {
 	contentHash: text('content_hash').notNull(),
 	/** "<moment>\t<text>" for each stamp the page marked as a time at this fetch. Null on older versions. */
 	timeMarks: text('time_marks').array(),
+	/** Lines that were link text on the page at this fetch. Null on older versions. */
+	navLines: text('nav_lines').array(),
 	versionNumber: integer('version_number').notNull(),
 	archiveUrl: text('archive_url'),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
