@@ -1,0 +1,1 @@
+ALTER TABLE "versions" ADD COLUMN "time_marks" text[];

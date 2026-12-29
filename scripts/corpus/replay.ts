@@ -17,7 +17,6 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { diffLines } from 'diff';
-import { JSDOM } from 'jsdom';
 import { evaluateChange } from '../../src/lib/server/services/differ';
 import { extractArticle } from '../../src/lib/server/services/extractor';
 import { sharedLines } from '../../src/lib/server/services/furniture-lines';
@@ -30,8 +29,8 @@ interface Page {
 	title: string | null;
 	isLiveBlog: boolean;
 	content: string | null;
-	/** Text the page itself marks as a timestamp (<time>, datetime, schema.org dates). */
-	times: string[];
+	/** Text the page itself marks as a time (services/time-marks). */
+	timeMarks: string[];
 }
 
 interface Change {
@@ -48,8 +47,11 @@ interface Change {
 type Label = 'edit' | 'noise';
 
 const MAX_PAGE_CHARS = 4_000_000;
+/** Files whose change invalidates cached extractions. */
+const EXTRACTION_SOURCES = ['extractor.ts', 'time-marks.ts'];
 const DETAIL_LINES = 6;
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
+
 
 const { positional, flags } = parseArgs(process.argv.slice(2));
 const collection = positional[0] || 'default';
@@ -57,8 +59,9 @@ const collection = positional[0] || 'default';
 /** Extract every page of a round. Cached per extractor version: extraction is the slow part. */
 async function extractRound(round: string, urls: UrlMap): Promise<Page[]> {
 	const roundDir = join(collectionDir(collection), 'rounds', round);
-	const extractorSource = readFileSync(new URL('../../src/lib/server/services/extractor.ts', import.meta.url));
-	const version = createHash('sha256').update(extractorSource).digest('hex').slice(0, 10);
+	const version = EXTRACTION_SOURCES.reduce((hash, file) => hash.update(readFileSync(new URL(`../../src/lib/server/services/${file}`, import.meta.url))), createHash('sha256'))
+		.digest('hex')
+		.slice(0, 10);
 	const cachePath = join(roundDir, `.extracted-${version}.json`);
 	if (existsSync(cachePath)) return JSON.parse(readFileSync(cachePath, 'utf8')) as Page[];
 
@@ -78,23 +81,12 @@ async function extractRound(round: string, urls: UrlMap): Promise<Page[]> {
 				title: extracted?.title ?? null,
 				isLiveBlog: extracted?.isLiveBlog ?? false,
 				content: extracted?.content ?? null,
-				times: markedTimes(html)
+				timeMarks: extracted?.timeMarks ?? []
 			});
 		}
 	}
 	writeFileSync(cachePath, JSON.stringify(pages));
 	return pages;
-}
-
-function markedTimes(html: string): string[] {
-	try {
-		const document = new JSDOM(html).window.document;
-		const marked = document.querySelectorAll('time, [datetime], [itemprop="datePublished"], [itemprop="dateModified"]');
-		const texts = [...marked].map((element) => squash((element as Element).textContent || ''));
-		return [...new Set(texts.filter((text) => text.length > 0 && text.length < 120))];
-	} catch {
-		return [];
-	}
 }
 
 const pageKey = (page: Page) => `${page.outlet}/${page.index}`;
@@ -116,7 +108,11 @@ function findChanges(before: Page[], after: Page[]): { pairs: number; changes: C
 			.map((page) => [page.content!, afterByKey.get(pageKey(page))?.content].filter((text): text is string => !!text));
 		const furniture = sharedLines(siblings);
 
-		const verdict = evaluateChange(old.title, old.content, now.title, now.content, { isLiveBlog: now.isLiveBlog, furniture });
+		const verdict = evaluateChange(old.title, old.content, now.title, now.content, {
+			isLiveBlog: now.isLiveBlog,
+			furniture,
+			timeMarks: { old: old.timeMarks, new: now.timeMarks }
+		});
 		const changedLines = diffLines(old.content, now.content)
 			.filter((part) => part.added || part.removed)
 			.flatMap((part) => part.value.split('\n').map(squash).filter(Boolean).map((line) => ({ line, sign: part.added ? '+' : '-' })));

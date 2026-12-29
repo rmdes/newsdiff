@@ -17,6 +17,7 @@ Draws inspiration from [newsdiffs](https://github.com/danielsci/newsdiffs), [dif
 - Web Share API on mobile, share dropdown on desktop
 - "Boring" diff detection — hides a change only when the whole line that changed is a timestamp ("Updated 3:10 PM", "3 hours ago"), an engagement counter or a tiny punctuation tweak. A date or time inside a headline or sentence is always treated as a real edit; when in doubt, the diff is shown
 - Page furniture is not an edit — a line that at least half of a feed's other recent articles also carry (promo links, "latest news" lists, alert banners) is left out when judging a change
+- Ticking timestamps in any language — a stamp the page marks with `<time datetime>` ("Vor 7 Minuten", "idag 12:59") is ignored while the moment it names is unchanged; a date that actually moves is always shown
 - WebSub support — instant push updates from hubs, with polling as fallback
 - Keeps watching after the feed moves on — articles are re-checked for 30 days after they are first seen, tapering from every 3 hours to every 3 days (`ARTICLE_RECHECK_DAYS`, `0` disables)
 - Sitemap import — seed baseline versions for an entire site so future edits are detected
@@ -112,7 +113,7 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-263 tests across 13 test files covering all core services:
+285 tests across 14 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
@@ -129,6 +130,7 @@ npm run migrate # Run DB migrations
 | `card-generator` | 3 | Diff card image generation, alt text |
 | `recheck` | 4 | Off-feed re-check window parsing and catch-up threshold |
 | `furniture` | 12 | Page furniture shared across a feed's articles is not an edit |
+| `time-marks` | 22 | A stamp the page marks with `<time datetime>` is noise only while its moment is unchanged |
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.
 

@@ -210,8 +210,8 @@ Then:
 4. Put the before/after numbers in the commit message.
 
 An extractor change invalidates the extraction cache on its own (the cache is
-keyed by a hash of `extractor.ts`). A change in a file the extractor *imports*
-does not: delete the cache then — see [Troubleshooting](#troubleshooting).
+keyed by a hash of `extractor.ts` and `time-marks.ts`). A change in another file
+the extractor imports does not: delete the cache then — see [Troubleshooting](#troubleshooting).
 
 ### 6. Investigate one article
 
@@ -227,12 +227,12 @@ node -e "
 const fs=require('fs'), d=process.env.CORPUS_DIR+'/wide/rounds/2026-12-29T12-01Z/';
 const f=fs.readdirSync(d).find(n=>n.startsWith('.extracted-'));
 const p=JSON.parse(fs.readFileSync(d+f)).find(p=>p.outlet==='spiegel'&&p.index===2);
-console.log(p.title, '\n', p.times, '\n', p.content)"
+console.log(p.title, '\n', p.timeMarks, '\n', p.content)"
 ```
 
-`times` lists the strings the page itself marks as timestamps (`<time>`,
-`datetime`, schema.org dates) — useful when deciding whether a stamp could be
-recognised from markup rather than from its wording.
+`timeMarks` lists the strings the page itself marks as times (`<time>`,
+`datetime`) — what `services/time-marks.ts` lets the filter ignore when a whole
+line is nothing else. A stamp missing from the list has no markup on that site.
 
 To turn a finding into a regression test, copy the old and new lines into
 `differ.test.ts` or `furniture.test.ts` as an `evaluateChange` / `isBoring`

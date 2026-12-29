@@ -1,5 +1,6 @@
 import { diffWords } from 'diff';
 import { withoutFurniture } from './furniture-lines';
+import { withMomentsForStamps } from './time-marks';
 
 export interface DiffResult {
 	html: string;
@@ -272,6 +273,8 @@ export interface FeedPolicy {
 	isLiveBlog?: boolean;
 	/** Lines the feed's other articles also carry (see services/furniture). */
 	furniture?: ReadonlySet<string>;
+	/** What each version's own page marked as a time (see services/time-marks). */
+	timeMarks?: { old: readonly string[] | null; new: readonly string[] | null };
 }
 
 export interface ChangeEvaluation {
@@ -326,8 +329,12 @@ export function evaluateChange(
 	// Page furniture is left out of the judgement, never out of the stored text.
 	const oldOwn = withoutFurniture(oldContent, policy.furniture);
 	const newOwn = withoutFurniture(newContent, policy.furniture);
+	const options = { ticking: policy.isLiveBlog === true };
 	const contentBoring =
-		isBoring(oldOwn, newOwn, { ticking: policy.isLiveBlog === true }) ||
+		isBoring(oldOwn, newOwn, options) ||
+		// A stamp the page marks as a time is compared by its moment, not its
+		// wording. Tried as well as the text rules, never instead of them.
+		isBoring(withMomentsForStamps(oldOwn, policy.timeMarks?.old), withMomentsForStamps(newOwn, policy.timeMarks?.new), options) ||
 		// On the full text: with a shared line filtered from one side only, an edit
 		// to it would pass for an addition.
 		(policy.isLiveBlog === true && isPureAddition(oldContent, newContent));

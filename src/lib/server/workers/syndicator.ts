@@ -22,8 +22,8 @@ const IMAGE_DIR = process.env.IMAGE_DIR || './images';
 type DiffWithVersions = {
 	articleId: number;
 	article: { isLiveBlog: boolean; feed: { id: number; siteName: string | null; ignoreTitleChanges: boolean } };
-	oldVersion: { title: string | null; contentText: string };
-	newVersion: { title: string | null; contentText: string };
+	oldVersion: { title: string | null; contentText: string; timeMarks: string[] | null };
+	newVersion: { title: string | null; contentText: string; timeMarks: string[] | null };
 };
 
 /** True when the change is worth showing only if page furniture counts as content. */
@@ -35,6 +35,7 @@ async function isFurnitureOnly(diff: DiffWithVersions): Promise<boolean> {
 			siteName: diff.article.feed.siteName,
 			ignoreTitleChanges: diff.article.feed.ignoreTitleChanges,
 			isLiveBlog: diff.article.isLiveBlog,
+			timeMarks: { old: diff.oldVersion.timeMarks, new: diff.newVersion.timeMarks },
 			furniture: known
 		}).isBoring;
 	return judge(furniture) && !judge(undefined);

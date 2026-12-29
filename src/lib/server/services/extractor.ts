@@ -2,15 +2,18 @@ import { Readability } from '@mozilla/readability';
 import { JSDOM } from 'jsdom';
 import { mf2 } from 'microformats-parser';
 import { createHash } from 'node:crypto';
+import { collectTimeMarks } from './time-marks';
 
 export interface ExtractedArticle {
 	title: string;
 	byline: string | null;
 	content: string;
 	isLiveBlog: boolean;
+	/** Strings the page marks as times (see services/time-marks). */
+	timeMarks: string[];
 }
 
-type ExtractedContent = Omit<ExtractedArticle, 'isLiveBlog'>;
+type ExtractedContent = Omit<ExtractedArticle, 'isLiveBlog' | 'timeMarks'>;
 
 /** Coalesce live-blog updates into snapshots at most this often. */
 export const LIVE_BLOG_SNAPSHOT_MS = 30 * 60 * 1000;
@@ -142,7 +145,7 @@ function looksLikeFeedListing(text: string): boolean {
 export async function extractArticle(html: string, url: string): Promise<ExtractedArticle | null> {
 	const content = await extractContent(html, url);
 	if (!content) return null;
-	return { ...content, isLiveBlog: detectLiveBlog(html, url) };
+	return { ...content, isLiveBlog: detectLiveBlog(html, url), timeMarks: collectTimeMarks(html) };
 }
 
 async function extractContent(html: string, url: string): Promise<ExtractedContent | null> {

@@ -47,6 +47,7 @@ async function main() {
 					siteName: diff.article.feed.siteName,
 					ignoreTitleChanges: diff.article.feed.ignoreTitleChanges,
 					isLiveBlog: diff.article.isLiveBlog,
+					timeMarks: { old: diff.oldVersion.timeMarks, new: diff.newVersion.timeMarks },
 					// As the feed's articles look now — not as they did when the diff was recorded.
 					furniture: await loadFurniture(diff.article.feed.id, diff.article.id)
 				}
