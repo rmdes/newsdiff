@@ -49,12 +49,13 @@ function momentOf(datetime: string): string | null {
  */
 export function collectTimeMarks(html: string): string[] {
 	if (html.length > MAX_HTML_LENGTH || !/<time\s[^>]*datetime=/i.test(html)) return [];
-	let document: Document;
+	let dom;
 	try {
-		document = new JSDOM(html).window.document;
+		dom = new JSDOM(html);
 	} catch {
 		return [];
 	}
+	const document = dom.window.document;
 
 	const marks = new Set<string>();
 	for (const element of document.querySelectorAll('time[datetime]')) {
@@ -73,6 +74,7 @@ export function collectTimeMarks(html: string): string[] {
 		}
 		if (marks.size >= MAX_MARKS) break;
 	}
+	dom.window.close(); // a parsed page is large; do not wait for the collector
 	return [...marks];
 }
 

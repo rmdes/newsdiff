@@ -18,6 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { diffLines } from 'diff';
 import { evaluateChange } from '../../src/lib/server/services/differ';
 import { extractArticle } from '../../src/lib/server/services/extractor';
@@ -40,6 +41,7 @@ interface Change {
 	outlet: string;
 	isLiveBlog: boolean;
 	titleChanged: boolean;
+	titles: [string | null, string | null];
 	/** Changed lines that are the article's own / that the outlet's other articles also carry. */
 	ownLines: string[];
 	furnitureLines: number;
@@ -62,6 +64,30 @@ const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
 const { positional, flags } = parseArgs(process.argv.slice(2));
 const collection = positional[0] || 'default';
 
+/** Extract one outlet's pages of a round (runs in a child process, see extractRound). */
+async function extractOutlet(round: string, outlet: string, urls: UrlMap): Promise<Page[]> {
+	const outletDir = join(collectionDir(collection), 'rounds', round, outlet);
+	const pages: Page[] = [];
+	for (const file of readdirSync(outletDir)) {
+		const index = Number(file.replace('.html', ''));
+		const url = urls[outlet]?.[index];
+		const html = readFileSync(join(outletDir, file), 'utf8');
+		if (!url || html.length > MAX_PAGE_CHARS) continue;
+
+		const extracted = await extractArticle(html, url).catch(() => null);
+		pages.push({
+			outlet,
+			index,
+			url,
+			title: extracted?.title ?? null,
+			isLiveBlog: extracted?.isLiveBlog ?? false,
+			content: extracted?.content ?? null,
+			timeMarks: extracted?.timeMarks ?? []
+		});
+	}
+	return pages;
+}
+
 /** Extract every page of a round. Cached per extractor version: extraction is the slow part. */
 async function extractRound(round: string, urls: UrlMap): Promise<Page[]> {
 	const roundDir = join(collectionDir(collection), 'rounds', round);
@@ -71,25 +97,16 @@ async function extractRound(round: string, urls: UrlMap): Promise<Page[]> {
 	const cachePath = join(roundDir, `.extracted-${version}.json`);
 	if (existsSync(cachePath)) return JSON.parse(readFileSync(cachePath, 'utf8')) as Page[];
 
+	// One short-lived process per outlet: parsed pages are large, and a whole
+	// round in one process runs out of memory.
 	const pages: Page[] = [];
 	for (const outlet of readdirSync(roundDir).filter((name) => !name.startsWith('.'))) {
-		for (const file of readdirSync(join(roundDir, outlet))) {
-			const index = Number(file.replace('.html', ''));
-			const url = urls[outlet]?.[index];
-			const html = readFileSync(join(roundDir, outlet, file), 'utf8');
-			if (!url || html.length > MAX_PAGE_CHARS) continue;
-
-			const extracted = await extractArticle(html, url).catch(() => null);
-			pages.push({
-				outlet,
-				index,
-				url,
-				title: extracted?.title ?? null,
-				isLiveBlog: extracted?.isLiveBlog ?? false,
-				content: extracted?.content ?? null,
-				timeMarks: extracted?.timeMarks ?? []
-			});
-		}
+		const part = join(roundDir, `.extracting-${outlet}.json`);
+		execFileSync(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), collection, `--extract=${round}/${outlet}`, `--into=${part}`], {
+			stdio: 'ignore'
+		});
+		pages.push(...(JSON.parse(readFileSync(part, 'utf8')) as Page[]));
+		rmSync(part);
 	}
 	writeFileSync(cachePath, JSON.stringify(pages));
 	return pages;
@@ -128,6 +145,7 @@ function findChanges(before: Page[], after: Page[], against?: Judge): { pairs: n
 			outlet: old.outlet,
 			isLiveBlog: now.isLiveBlog,
 			titleChanged: verdict.titleChanged,
+			titles: [old.title, now.title],
 			ownLines: changedLines.filter(({ line }) => !furniture.has(line)).map(({ line, sign }) => `${sign} ${line}`),
 			furnitureLines: changedLines.filter(({ line }) => furniture.has(line)).length,
 			hidden: verdict.isBoring,
@@ -156,6 +174,7 @@ function printReport(from: string, to: string, pairs: number, changes: Change[],
 				`${label ? `  [${label}${wrong ? ' — WRONG' : ''}]` : ''}` +
 				`${disagrees(change) ? `  (${flags.against}: ${change.hiddenAgainst ? 'hidden' : 'shown'})` : ''}`
 		);
+		if (flags.detail && change.titleChanged) console.log(`         title - ${change.titles[0]}\n         title + ${change.titles[1]}`);
 		if (flags.detail) for (const line of change.ownLines.slice(0, DETAIL_LINES)) console.log(`         ${line.slice(0, 140)}`);
 	}
 
@@ -203,6 +222,12 @@ function printFlips(baselinePath: string, changes: Change[]) {
 }
 
 async function main() {
+	if (flags.extract) {
+		const [round, outlet] = flags.extract.split('/');
+		const pages = await extractOutlet(round, outlet, readJson<UrlMap>(join(collectionDir(collection), 'urls.json'), {}));
+		writeFileSync(flags.into, JSON.stringify(pages));
+		return;
+	}
 	const rounds = listRounds(collection);
 	if (rounds.length < 2) throw new Error(`Collection "${collection}" needs two rounds; it has ${rounds.length}. Run corpus:collect again later.`);
 	const from = flags.from || rounds[0];

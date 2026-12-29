@@ -525,3 +525,30 @@ describe('isPureAddition', () => {
 		expect(isPureAddition(old, new_)).toBe(false);
 	});
 });
+
+describe('isBoring — labelled date lines in other languages', () => {
+	const body = 'Der Rat stimmte über die Maßnahme ab, sie wurde nach langer Debatte mit neun zu vier Stimmen angenommen.';
+	const stamps: [string, string][] = [
+		['Stand: 29.12.2026 • 12:46 Uhr', 'Stand: 29.12.2026 • 14:31 Uhr'],
+		['Publié le 29/12/2026 à 06h45 , mis à jour le 29/12/2026 à 13h54', 'Publié le 29/12/2026 à 06h45 , mis à jour le 29/12/2026 à 14h36'],
+		['Publicado a las: 08:01 EST 28/12/2026 y modificado a las 08:42', 'Publicado a las: 08:01 EST 28/12/2026 y modificado a las 09:15'],
+		['Aktualisiert am 28.12.2026, 17.06 Uhr', 'Aktualisiert am 29.12.2026, 09.30 Uhr'],
+		['Aggiornato il 28/12/2026 alle 17:06', 'Aggiornato il 29/12/2026 alle 08:12']
+	];
+	it.each(stamps)('hides a change to the stamp line %s', (before, after) => {
+		expect(isBoring(`${before}\n\n${body}`, `${after}\n\n${body}`)).toBe(true);
+	});
+
+	const edits: [string, string][] = [
+		['Stand: 25:24', 'Stand: 26:24'], // a score in a live ticker: no date, not a stamp
+		['Stand: 29.12.2026 • 12 Tote', 'Stand: 29.12.2026 • 48 Tote'],
+		['Die Wahl wurde auf den 24.03.2027 verschoben.', 'Die Wahl wurde auf den 02.04.2027 verschoben.'],
+		['Stand der Verhandlungen: 29.12.2026 Einigung in Sicht', 'Stand der Verhandlungen: 30.12.2026 Einigung in Sicht'],
+		['29.12.2026', '30.12.2026'], // a bare date line carries no label
+		['Mis à jour : 3 morts', 'Mis à jour : 5 morts']
+	];
+	it.each(edits)('never hides %s -> %s', (before, after) => {
+		expect(isBoring(`${before}\n\n${body}`, `${after}\n\n${body}`)).toBe(false);
+	});
+});
+

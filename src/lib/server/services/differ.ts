@@ -146,12 +146,36 @@ function isStampSegment(segment: string, ticking: boolean): boolean {
 	return seen.ago || (seen.label && hasTime) || (ticking && (seen.tick || seen.label || (seen.dated && seen.clock)));
 }
 
+// Labelled stamp lines in other languages: "Stand: 29.12.2026 • 12:46 Uhr",
+// "Publié le 29/12/2026 à 06h45, mis à jour le 29/12/2026 à 14h36". Only a whole
+// line, and only with a full date: "Stand: 25:24" is a score in a live ticker.
+// ponytail: a word list, not a grammar. Add a label when the corpus shows one.
+const INTL_LABEL =
+	/(?<!\p{L})(?:stand|aktualisiert|veröffentlicht|publié|mis à jour|modifié|publicado|actualizado|modificado|pubblicato|aggiornato|atualizado|gepubliceerd|bijgewerkt|publicerad|uppdaterad)(?!\p{L})/giu;
+const INTL_DATE = /(?<![\d.])\d{1,2}[/.]\d{1,2}[/.]\d{4}(?!\d)/g;
+const INTL_CLOCK = /(?<![\d.:])\d{1,2}[:.h]\d{2}(?![\d.:])/g;
+const INTL_FILLER =
+	/(?<!\p{L})(?:le|la|à|a|las|el|il|alle|um|am|às|em|om|kl|y|e|et|und|uhr|horas?|ore|uur|h|gmt|utc|cet|cest|est|edt)(?!\p{L})/giu;
+
+function isLabelledDateLine(line: string): boolean {
+	if (line.length > MAX_STAMP_LENGTH || !/\d{4}/.test(line)) return false;
+	let hasLabel = false;
+	let hasDate = false;
+	const rest = line
+		.replace(INTL_LABEL, () => ((hasLabel = true), ' '))
+		.replace(INTL_DATE, () => ((hasDate = true), ' '))
+		.replace(INTL_CLOCK, ' ')
+		.replace(INTL_FILLER, ' ')
+		.replace(/[\s,.;:()\-–—|•·]+/g, '');
+	return hasLabel && hasDate && rest === '';
+}
+
 function stripTime(s: string, ticking: boolean): string {
 	return s
 		.replace(/[ \t]+/g, ' ')
 		.split('\n')
 		.map((line) =>
-			line
+			(isLabelledDateLine(line) ? '' : line)
 				.split(/[|•·]/)
 				.filter((segment) => !isStampSegment(segment, ticking))
 				.join('|')
