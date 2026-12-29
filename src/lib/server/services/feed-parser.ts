@@ -44,6 +44,7 @@ export interface FeedItem {
 interface JsonFeed {
 	version: string;
 	title?: string;
+	hubs?: Array<{ type?: string; url?: string }>;
 	items?: Array<{
 		id?: string;
 		url?: string;
@@ -98,8 +99,8 @@ export function discoverHub(content: string): string | null {
 	try {
 		const json = JSON.parse(content);
 		if (isJsonFeed(json) && Array.isArray(json.hubs)) {
-			const websubHub = json.hubs.find((h: any) => h.type === 'WebSub' && h.url);
-			if (websubHub) return websubHub.url;
+			const websubHub = json.hubs.find((h) => h.type === 'WebSub' && h.url);
+			if (websubHub?.url) return websubHub.url;
 		}
 	} catch { /* not JSON */ }
 

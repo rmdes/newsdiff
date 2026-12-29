@@ -29,6 +29,8 @@ export const articles = pgTable('articles', {
 	url: text('url').notNull().unique(),
 	firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
 	lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+	// Last time the page was actually fetched and extracted (lastCheckedAt also counts failed attempts).
+	lastFetchedAt: timestamp('last_fetched_at', { withTimezone: true }),
 	lastChangedAt: timestamp('last_changed_at', { withTimezone: true }),
 	checkCount: integer('check_count').notNull().default(0),
 	isLiveBlog: boolean('is_live_blog').notNull().default(false)
@@ -41,6 +43,10 @@ export const versions = pgTable('versions', {
 	byline: text('byline'),
 	contentText: text('content_text').notNull(),
 	contentHash: text('content_hash').notNull(),
+	/** "<moment>\t<text>" for each stamp the page marked as a time at this fetch. Null on older versions. */
+	timeMarks: text('time_marks').array(),
+	/** Lines that were link text on the page at this fetch. Null on older versions. */
+	navLines: text('nav_lines').array(),
 	versionNumber: integer('version_number').notNull(),
 	archiveUrl: text('archive_url'),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()

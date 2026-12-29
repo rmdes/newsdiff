@@ -4,7 +4,6 @@ import { db } from '$lib/server/db';
 import { feeds, articles, versions } from '$lib/server/db/schema';
 import { eq, desc } from 'drizzle-orm';
 import { extractArticle, computeHash } from '$lib/server/services/extractor';
-import { JSDOM } from 'jsdom';
 
 const USER_AGENT = 'NewsDiff/0.1 (+https://github.com/rmdes/newsdiff; sitemap importer)';
 
@@ -177,7 +176,9 @@ async function importUrl(url: string, feedId: number): Promise<'stored' | 'skipp
 	// Upsert article
 	const [article] = await db
 		.insert(articles)
-		.values({ feedId, url: finalUrl })
+		// Stamped as checked: the page was fetched just now, so an import must not
+		// flood the off-feed re-check queue ahead of articles that are really due.
+		.values({ feedId, url: finalUrl, lastCheckedAt: new Date(), lastFetchedAt: new Date() })
 		.onConflictDoUpdate({ target: articles.url, set: { feedId } })
 		.returning();
 
@@ -197,6 +198,8 @@ async function importUrl(url: string, feedId: number): Promise<'stored' | 'skipp
 		byline: extracted.byline,
 		contentText: extracted.content,
 		contentHash,
+		timeMarks: extracted.timeMarks,
+		navLines: extracted.navLines,
 		versionNumber: 1
 	});
 

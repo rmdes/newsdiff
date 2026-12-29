@@ -15,11 +15,14 @@ Draws inspiration from [newsdiffs](https://github.com/danielsci/newsdiffs), [dif
 - Internet Archive integration — each version archived to the Wayback Machine
 - Atom output feeds: `/feed.xml` (all diffs), `/feed/{feedId}.xml` (per source), `/article/{id}/feed.xml` (per article)
 - Web Share API on mobile, share dropdown on desktop
-- "Boring" diff detection — skips timestamp-only changes and minor numeric updates
+- "Boring" diff detection — hides a change only when the whole line that changed is a timestamp ("Updated 3:10 PM", "3 hours ago"), an engagement counter or a tiny punctuation tweak. A date or time inside a headline or sentence is always treated as a real edit; when in doubt, the diff is shown
+- Page furniture is not an edit — a line that at least half of a feed's other recent articles also carry (promo links, "latest news" lists, alert banners), or that sits in a rail of link cards on its own page and that two other articles carry, is left out when judging a change
+- Ticking timestamps in any language — a stamp the page marks with `<time datetime>` ("Vor 7 Minuten", "idag 12:59") is ignored while the moment it names is unchanged; a date that actually moves is always shown
 - WebSub support — instant push updates from hubs, with polling as fallback
+- Keeps watching after the feed moves on — articles are re-checked for 30 days after they are first seen, tapering from every 3 hours to every 3 days (`ARTICLE_RECHECK_DAYS`, `0` disables)
 - Sitemap import — seed baseline versions for an entire site so future edits are detected
 - Rate-limited syndication (configurable, default: 1 post per 5 minutes)
-- OIDC-protected feed management, bot profile editor, and sitemap importer
+- Protected feed management, bot profile editor, and sitemap importer (OIDC on Cloudron, admin password elsewhere)
 
 ## Tech Stack
 
@@ -84,7 +87,20 @@ npm run build
 node build/index.js
 ```
 
-The ActivityPub bot server runs on port 8001. An nginx reverse proxy (see `nginx.conf.template`) routes ActivityPub paths to Botkit and everything else to SvelteKit on port 3000.
+The ActivityPub bot server runs on port 8001. An nginx reverse proxy routes ActivityPub paths to Botkit and everything else to SvelteKit on port 3000 — see [newsdiff-deploy](https://github.com/rmdes/newsdiff-deploy) for a ready-made Docker Compose stack with that nginx config.
+
+### Maintenance scripts
+
+Run inside the app container (or the project directory) with `node --import tsx/esm scripts/<name>.ts`:
+
+- `recompute-boring.ts` — re-evaluates the "boring" flag of stored diffs with the current noise filter. Dry run by default; add `--apply` to write. It never posts anything.
+- `delete-all-posts.ts` — deletes all bot posts, diffs and queued syndication jobs.
+
+### Admin access
+
+`/feeds` (including the sitemap importer) and `/bot/profile` are admin pages. Outside Cloudron they are protected by HTTP Basic auth: set `ADMIN_PASSWORD` and log in with any username and that password. **Without `ADMIN_PASSWORD` the admin pages are disabled** (they answer 403) rather than left open. Serve the app over HTTPS so the password is not sent in clear text. On Cloudron, OIDC is used instead and `ADMIN_PASSWORD` is ignored.
+
+Wrong passwords are throttled per client address (10 a minute; once exceeded, even the right password is refused until the minute is up). Behind a reverse proxy the app only sees the proxy's address unless you set `ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH` (the number of trusted proxies in front of the app); without them all visitors share one bucket, so someone guessing passwords can lock you out for as long as they keep trying.
 
 ## Development
 
@@ -97,22 +113,30 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-64 tests across 10 test files covering all core services:
+308 tests across 14 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
-| `differ` | 16 | Word-level diffing, boring detection (timestamps, relative times, date changes) |
+| `differ` | 166 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
+| `extractor` | 24 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
+| `websub` | 21 | Subscription params, push signature verification, lease renewal |
+| `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
 | `feed-parser` | 10 | RSS, Atom, JSON Feed parsing, hub discovery (WebSub) |
-| `bluesky` | 6 | Post construction, config check, character limits |
-| `auth` | 5 | Session cookies, HMAC signing, tampering, expiry, OIDC check |
-| `atom-builder` | 4 | XML generation, escaping, self links |
-| `rate-limit` | 4 | Allow/block/reset/key isolation |
-| `extractor` | 3 | Content extraction (Defuddle/Readability), feed-listing rejection |
+| `atom-builder` | 7 | XML generation, escaping, self links |
+| `bluesky` | 5 | Post construction, config check, character limits |
+| `schema` | 5 | Database schema validation |
+| `thread` | 6 | Reply/root selection for social threads |
+| `rate-limit` | 6 | Allow/block/reset/key isolation |
 | `card-generator` | 3 | Diff card image generation, alt text |
-| `websub` | 3 | Subscription params, error handling |
-| `schema` | 10 | Database schema validation |
+| `recheck` | 4 | Off-feed re-check window parsing and catch-up threshold |
+| `furniture` | 16 | Page furniture shared across a feed's articles is not an edit |
+| `time-marks` | 22 | A stamp the page marks with `<time datetime>` is noise only while its moment is unchanged |
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.
+
+### Testing against real outlets
+
+`npm run corpus:collect` saves recent article pages from about 60 news outlets worldwide to a local, git-ignored folder; run it again later and `npm run corpus:replay` shows which articles changed and whether NewsDiff would show or hide each change. Use it before and after touching the extractor or the noise filters. See [scripts/corpus/README.md](scripts/corpus/README.md).
 
 ## Architecture
 

@@ -6,7 +6,7 @@
 import { getBotSession } from '../src/bot/index';
 import { db } from '../src/lib/server/db';
 import { diffs, socialPosts } from '../src/lib/server/db/schema';
-import { getRedisConnection } from '../src/lib/server/workers/connection';
+import { createQueues } from '../src/lib/server/workers/queues';
 
 const DELAY_MS = 500;
 
@@ -18,11 +18,11 @@ async function main() {
 	const diffResult = await db.delete(diffs).returning({ id: diffs.id });
 	console.log(`Cleared ${diffResult.length} diffs records`);
 
-	// 2. Flush syndicate queue
-	const redis = getRedisConnection();
-	const keys = await redis.keys('bull:syndicate:*');
-	if (keys.length > 0) await redis.del(...keys);
-	console.log(`Cleared ${keys.length} syndicate queue keys`);
+	// 2. Drop pending syndication jobs (waiting + delayed)
+	const { syndicateQueue } = createQueues();
+	const pending = await syndicateQueue.getJobCountByTypes('waiting', 'delayed', 'prioritized');
+	await syndicateQueue.drain(true);
+	console.log(`Cleared ${pending} pending syndicate jobs`);
 
 	// 3. Delete AP outbox posts
 	const session = getBotSession();

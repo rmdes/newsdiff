@@ -50,6 +50,27 @@
       "when": 1780854384424,
       "tag": "0006_easy_hiroim",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798467823481,
+      "tag": "0007_workable_mephistopheles",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798547485246,
+      "tag": "0008_clever_sandman",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798556456471,
+      "tag": "0009_unique_ender_wiggin",
+      "breakpoints": true
     }
   ]
 }

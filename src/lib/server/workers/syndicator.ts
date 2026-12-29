@@ -1,4 +1,6 @@
 import { Worker, type Job } from 'bullmq';
+import { evaluateChange } from '../services/differ';
+import { loadFurniture } from '../services/furniture';
 import { getRedisConnection } from './connection';
 import { db } from '../db';
 import { diffs, socialPosts } from '../db/schema';
@@ -7,6 +9,7 @@ import { generateDiffCard, generateAltText } from '../services/card-generator';
 import { postToBluesky, buildBlueskyPost, isBlueskyConfigured, type BlueskyEmbed } from '../services/bluesky';
 import { publishDiff as publishApDiff } from '../../../bot/index';
 import { loadBotProfile } from '../bot-profile';
+import { resolveThread } from '../services/thread';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -15,6 +18,28 @@ export interface SyndicateJobData {
 }
 
 const IMAGE_DIR = process.env.IMAGE_DIR || './images';
+
+type DiffWithVersions = {
+	articleId: number;
+	article: { isLiveBlog: boolean; feed: { id: number; siteName: string | null; ignoreTitleChanges: boolean } };
+	oldVersion: { title: string | null; contentText: string; timeMarks: string[] | null; navLines: string[] | null };
+	newVersion: { title: string | null; contentText: string; timeMarks: string[] | null; navLines: string[] | null };
+};
+
+/** True when the change is worth showing only if page furniture counts as content. */
+async function isFurnitureOnly(diff: DiffWithVersions): Promise<boolean> {
+	const furniture = await loadFurniture(diff.article.feed.id, diff.articleId, [...(diff.oldVersion.navLines ?? []), ...(diff.newVersion.navLines ?? [])]);
+	if (furniture.size === 0) return false;
+	const judge = (known: ReadonlySet<string> | undefined) =>
+		evaluateChange(diff.oldVersion.title, diff.oldVersion.contentText, diff.newVersion.title, diff.newVersion.contentText, {
+			siteName: diff.article.feed.siteName,
+			ignoreTitleChanges: diff.article.feed.ignoreTitleChanges,
+			isLiveBlog: diff.article.isLiveBlog,
+			timeMarks: { old: diff.oldVersion.timeMarks, new: diff.newVersion.timeMarks },
+			furniture: known
+		}).isBoring;
+	return judge(furniture) && !judge(undefined);
+}
 
 async function syndicate(job: Job<SyndicateJobData>) {
 	const diff = await db.query.diffs.findFirst({
@@ -27,6 +52,14 @@ async function syndicate(job: Job<SyndicateJobData>) {
 	});
 
 	if (!diff || diff.isBoring) return;
+
+	// Page furniture is judged again here: when the diff was recorded, the feed's
+	// other articles may not have been re-fetched yet, so a banner that had just
+	// appeared everywhere could not be recognised on the first article processed.
+	if (await isFurnitureOnly(diff)) {
+		await db.update(diffs).set({ isBoring: true }).where(eq(diffs.id, diff.id));
+		return;
+	}
 
 	const botProfile = await loadBotProfile();
 	const apPrefix = botProfile.postPrefix || '';
@@ -58,9 +91,14 @@ async function syndicate(job: Job<SyndicateJobData>) {
 	const imageUrl = `${origin}/api/diff/${diff.id}/image.png`;
 	const archiveUrl = diff.newVersion.archiveUrl || undefined;
 
-	// Find existing thread references for this article
+	// Existing posts for this article, across platforms
 	const existingPosts = await db
-		.select()
+		.select({
+			id: socialPosts.id,
+			platform: socialPosts.platform,
+			postUri: socialPosts.postUri,
+			threadRootUri: socialPosts.threadRootUri
+		})
 		.from(socialPosts)
 		.innerJoin(diffs, eq(socialPosts.diffId, diffs.id))
 		.where(eq(diffs.articleId, diff.articleId));
@@ -70,15 +108,18 @@ async function syndicate(job: Job<SyndicateJobData>) {
 	const bskyPassword = process.env.BLUESKY_PASSWORD;
 
 	if (isBlueskyConfigured(bskyHandle, bskyPassword)) {
+		// Bluesky refs are stored as "uri|cid"
+		const parseRef = (ref: string) => {
+			const [uri, cid] = ref.split('|');
+			return { uri, cid };
+		};
+		const formatRef = (ref: { uri: string; cid: string }) => `${ref.uri}|${ref.cid}`;
+
+		const thread = resolveThread(existingPosts, 'bluesky');
+		let rootRef = thread.root ? parseRef(thread.root) : undefined;
+
 		try {
-			const bskyThread = existingPosts.find(
-				(p) => p.social_posts.platform === 'bluesky' && p.social_posts.threadRootUri
-			);
-
-			let rootRef: { uri: string; cid: string } | undefined;
-			let parentRef: { uri: string; cid: string } | undefined;
-
-			if (!bskyThread) {
+			if (!rootRef) {
 				const rootPost = buildBlueskyPost({
 					isRoot: true, articleUrl: diff.article.url,
 					articleTitle: cardData.articleTitle, feedName: diff.article.feed.name
@@ -89,23 +130,12 @@ async function syndicate(job: Job<SyndicateJobData>) {
 					title: cardData.articleTitle,
 					description: `${diff.article.feed.name} — tracked by NewsDiff`
 				};
-				const root = await postToBluesky({
+				rootRef = await postToBluesky({
 					handle: bskyHandle!, password: bskyPassword!, text: rootPost.text,
 					embed: rootEmbed
 				});
-				rootRef = root;
-				parentRef = root;
-			} else {
-				const latest = existingPosts
-					.filter((p) => p.social_posts.platform === 'bluesky')
-					.pop();
-				if (latest?.social_posts.postUri) {
-					const [uri, cid] = latest.social_posts.postUri.split('|');
-					const [rootUri, rootCid] = (latest.social_posts.threadRootUri || '').split('|');
-					parentRef = { uri, cid };
-					rootRef = { uri: rootUri, cid: rootCid };
-				}
 			}
+			const parentRef = thread.parent ? parseRef(thread.parent) : rootRef;
 
 			const diffPageUrl = `${origin}/diff/${diff.id}`;
 			const replyPost = buildBlueskyPost({
@@ -134,29 +164,26 @@ async function syndicate(job: Job<SyndicateJobData>) {
 
 			await db.insert(socialPosts).values({
 				diffId: diff.id, platform: 'bluesky',
-				postUri: `${result.uri}|${result.cid}`,
-				threadRootUri: rootRef ? `${rootRef.uri}|${rootRef.cid}` : `${result.uri}|${result.cid}`,
+				postUri: formatRef(result),
+				threadRootUri: formatRef(rootRef),
 				imagePath, postedAt: new Date()
 			});
 
 			console.log(`Bluesky: posted diff ${diff.id} for "${cardData.articleTitle}"`);
 		} catch (err: any) {
 			console.error(`Bluesky post failed for diff ${diff.id}:`, err.message);
+			// Keep the root if it went out, so the next diff reuses it instead of
+			// posting a second "Tracking:" root for the same article.
 			await db.insert(socialPosts).values({
-				diffId: diff.id, platform: 'bluesky', imagePath, error: err.message
+				diffId: diff.id, platform: 'bluesky', imagePath, error: err.message,
+				threadRootUri: rootRef ? formatRef(rootRef) : null
 			});
 		}
 	}
 
 	// ── ActivityPub (Botkit) ──
 	try {
-		const apThread = existingPosts.find(
-			(p) => p.social_posts.platform === 'activitypub' && p.social_posts.threadRootUri
-		);
-
-		const latest = existingPosts
-			.filter((p) => p.social_posts.platform === 'activitypub')
-			.pop();
+		const thread = resolveThread(existingPosts, 'activitypub');
 
 		const result = await publishApDiff({
 			articleTitle: cardData.articleTitle,
@@ -171,14 +198,14 @@ async function syndicate(job: Job<SyndicateJobData>) {
 			archiveUrl,
 			prefix: apPrefix,
 			suffix: apSuffix,
-			replyToId: latest?.social_posts.postUri || undefined
+			replyToId: thread.parent ?? undefined
 		});
 
 		await db.insert(socialPosts).values({
 			diffId: diff.id,
 			platform: 'activitypub',
 			postUri: result.id,
-			threadRootUri: apThread?.social_posts.threadRootUri || result.id,
+			threadRootUri: thread.root ?? result.id,
 			imagePath,
 			postedAt: new Date()
 		});

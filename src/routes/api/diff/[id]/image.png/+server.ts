@@ -75,7 +75,7 @@ export const GET: RequestHandler = async ({ params, url, request, getClientAddre
 	await mkdir(IMAGE_DIR, { recursive: true });
 	await writeFile(cachedPath, imageBuffer);
 
-	return new Response(imageBuffer, {
+	return new Response(new Uint8Array(imageBuffer), {
 		headers: {
 			'Content-Type': 'image/png',
 			'Cache-Control': 'public, max-age=31536000, immutable'

@@ -41,8 +41,8 @@ describe('evaluateChange', () => {
 
 	it('marks a pure timestamp/whitespace change as boring', () => {
 		const r = evaluateChange(
-			'Headline', 'Posted 3:10 PM. The body is identical.',
-			'Headline', 'Posted 4:20 PM. The body is identical.',
+			'Headline', 'Posted 3:10 PM\n\nThe body is identical.',
+			'Headline', 'Posted 4:20 PM\n\nThe  body is identical.',
 			{}
 		);
 		expect(r.isBoring).toBe(true);
@@ -111,8 +111,13 @@ describe('isBoringTitleChange', () => {
 		expect(isBoringTitleChange('Same Headline', 'Same Headline')).toBe(true);
 	});
 
-	it('treats timestamp-only title noise as boring', () => {
-		expect(isBoringTitleChange('Breaking news 3:10 PM', 'Breaking news 4:20 PM')).toBe(true);
+	it('treats a title that is nothing but a stamp as boring', () => {
+		expect(isBoringTitleChange('Updated 3:10 PM', 'Updated 4:20 PM')).toBe(true);
+	});
+
+	it('does NOT hide a date or time changing inside a headline', () => {
+		expect(isBoringTitleChange('Election postponed to March 24', 'Election postponed to April 2')).toBe(false);
+		expect(isBoringTitleChange('Breaking news 3:10 PM', 'Breaking news 4:20 PM')).toBe(false);
 	});
 
 	it('does NOT suppress a real headline edit', () => {
@@ -193,8 +198,11 @@ describe('isBoring', () => {
 		expect(isBoring('Race report filed 2h ago.', 'Race report filed 3h ago.')).toBe(true);
 	});
 
-	it('returns true for abbreviated days "1d ago" -> "2d ago"', () => {
-		expect(isBoring('The qualifying session ran 1d ago at Monaco.', 'The qualifying session ran 2d ago at Monaco.')).toBe(true);
+	it('treats abbreviated days "1d ago" -> "2d ago" inside a sentence as noise on a live blog only', () => {
+		const old = 'The qualifying session ran 1d ago at Monaco.';
+		const new_ = 'The qualifying session ran 2d ago at Monaco.';
+		expect(isBoring(old, new_, { ticking: true })).toBe(true);
+		expect(isBoring(old, new_)).toBe(false);
 	});
 
 	it('returns true when several live-blog timers tick but no entry is added', () => {
@@ -224,16 +232,20 @@ describe('isBoring', () => {
 		expect(isBoring('The president said hello', 'The president said goodbye')).toBe(false);
 	});
 
-	it('returns true for date-only changes', () => {
+	it('shows a change to a line that is only a date (it may be a heading or a schedule entry)', () => {
 		const old = 'Article content.\n\nMar 24\n\n2 mins read';
 		const new_ = 'Article content.\n\nMar 25\n\n2 mins read';
-		expect(isBoring(old, new_)).toBe(true);
+		expect(isBoring(old, new_)).toBe(false);
+		expect(isBoring(old, 'Article content.\n\nMar 24\n\n3 mins read')).toBe(true);
 	});
 
-	it('returns true for appended "Updated HH:MM" timestamp', () => {
+	it('shows an "Updated HH:MM" stamp glued to the article text; hides it on its own line', () => {
 		const old = 'Published on 27/03/2026 - 12:39 GMT+1 Ukraine and Saudi Arabia agreed on defence cooperation.';
 		const new_ = 'Published on 27/03/2026 - 12:39 GMT+1 • Updated 15:10 Ukraine and Saudi Arabia agreed on defence cooperation.';
-		expect(isBoring(old, new_)).toBe(true);
+		// A stamp glued to the article text cannot be told from a real line: shown.
+		expect(isBoring(old, new_)).toBe(false);
+		// On lines of their own the same stamps are noise.
+		expect(isBoring('Published on 27/03/2026 - 12:39 GMT+1\n\nBody.', 'Published on 27/03/2026 - 12:39 GMT+1 • Updated 15:10\n\nBody.')).toBe(true);
 	});
 
 	it('returns true for "Updated March 27, 2026" appended', () => {
@@ -252,6 +264,236 @@ describe('isBoring', () => {
 		const old = 'Content.\n\nPublished 12:39';
 		const new_ = 'Content.\n\nUpdated 15:10';
 		expect(isBoring(old, new_)).toBe(true);
+	});
+});
+
+describe('isBoring — real edits that look like timestamps', () => {
+	const pad = 'The court handed down its ruling on Tuesday after a lengthy trial. '.repeat(4);
+
+	it('does NOT hide a changed duration ("30 months" -> "12 months")', () => {
+		expect(isBoring(`${pad}He was sentenced to 30 months in prison.`, `${pad}He was sentenced to 12 months in prison.`)).toBe(false);
+	});
+
+	it('does NOT hide a changed duration in days', () => {
+		expect(isBoring(`${pad}The ceasefire will last 3 days.`, `${pad}The ceasefire will last 10 days.`)).toBe(false);
+	});
+
+	it('does NOT hide a small changed figure in a long article', () => {
+		expect(isBoring(`${pad}At least 12 people died.`, `${pad}At least 48 people died.`)).toBe(false);
+	});
+
+	it('does NOT swallow a sentence that merely starts with "Updated"', () => {
+		expect(isBoring(
+			`${pad}Updated guidance says masks are optional`,
+			`${pad}Updated guidance says masks are mandatory`
+		)).toBe(false);
+	});
+
+	it('does NOT swallow the rest of a line after an "Updated <time>" stamp', () => {
+		expect(isBoring(
+			'Updated 15:10 The minister said he was informed',
+			'Updated 15:20 The minister said he was not informed'
+		)).toBe(false);
+	});
+
+	it.each([
+		['The victim was 12 years old.', 'The victim was 17 years old.'],
+		['The baby was 3 days old.', 'The baby was 9 weeks old.'],
+		['He sold 1,000 shares before the crash.', 'He sold 900,000 shares before the crash.'],
+		['Police received 3 replies.', 'Police received 40 replies.'],
+		['The minister posted 5 videos.', 'The minister published 5 videos.'],
+		['The firm posted 5m in profit.', 'The firm posted 9m in profit.']
+	])('does NOT hide the real edit %j -> %j', (oldText, newText) => {
+		expect(isBoring(oldText, newText)).toBe(false);
+		expect(isBoring(pad + oldText, pad + newText)).toBe(false);
+	});
+
+	it.each([
+		['Updated 2 hours ago', 'Updated an hour ago'],
+		['Updated 1 min ago', 'Updated just now'],
+		['Updated 5 minutes ago', 'Updated moments ago'],
+		['Updated 2 hours ago', 'Updated Friday at 3:10 PM'],
+		['Published Monday 24 March', 'Published Tuesday 25 March'],
+		['3 min. ago', '5 min. ago'],
+		['2 hours and 5 mins ago', '3 hours and 9 mins ago'],
+		['1 hr 5 mins ago', '2 hrs 9 mins ago'],
+		['Updated 3h', 'Updated 4h'],
+		['5-min read', '6-min read']
+	])('still treats the stamp change %j -> %j as noise', (oldStamp, newStamp) => {
+		expect(isBoring(`Body text.\n\n${oldStamp}`, `Body text.\n\n${newStamp}`)).toBe(true);
+		expect(isBoring(`${pad}\n\n${oldStamp}`, `${pad}\n\n${newStamp}`)).toBe(true);
+	});
+
+	it('stays fast on pathological digit/whitespace runs', () => {
+		const start = Date.now();
+		isBoring('1.'.repeat(50000), '1.'.repeat(50000) + 'x');
+		isBoring('updated' + ' '.repeat(50000), 'updated' + ' '.repeat(50000) + 'x');
+		expect(Date.now() - start).toBeLessThan(2000);
+	});
+
+	it.each([
+		['The summit will be held on March 24 in Paris.', 'The summit will be held on March 31 in Paris.'],
+		['The vote is scheduled for 3:10 PM on Tuesday, officials said.', 'The vote is scheduled for 4:30 PM on Tuesday, officials said.'],
+		['Applications must arrive by 2026-03-26 at the latest.', 'Applications must arrive by 2026-04-26 at the latest.'],
+		['The deadline is March 24.', 'The deadline is March 31.'],
+		['He was arrested on 12 June 2024 and charged a week later.', 'He was arrested on 19 June 2024 and charged a week later.'],
+		['Mayor 5 districts backed the plan.', 'Mayor 7 districts backed the plan.']
+	])('does NOT hide a date or time edited inside a sentence: %j -> %j', (oldText, newText) => {
+		expect(isBoring(oldText, newText)).toBe(false);
+		expect(isBoring(`${pad}\n\n${oldText}`, `${pad}\n\n${newText}`)).toBe(false);
+	});
+
+	it.each([
+		['Published: 2026-03-26 09:00 UTC', 'Updated: 2026-03-27 11:30 UTC'],
+		['By Jane Doe | Updated March 24, 2026 3:10 PM | 5 min read', 'By Jane Doe | Updated March 25, 2026 9:00 AM | 6 min read']
+	])('still treats a stamp at the edge of a line as noise: %j -> %j', (oldLine, newLine) => {
+		expect(isBoring(`Body text.\n\n${oldLine}`, `Body text.\n\n${newLine}`)).toBe(true);
+		expect(isBoring(`${pad}\n\n${oldLine}\n\nMore body.`, `${pad}\n\n${newLine}\n\nMore body.`)).toBe(true);
+	});
+
+	it.each([
+		['Updated today at 3:10 PM EDT', 'Updated today at 4:45 PM EDT'],
+		['Updated yesterday at 3:10 PM ET', 'Updated today at 9:45 AM ET'],
+		['Published Tue, Mar 24, 2026, 3:10 PM EDT', 'Published Tue, Mar 24, 2026, 4:10 PM EDT'],
+		['Updated: 27.12.2026 14:05', 'Updated: 28.12.2026 09:35'],
+		['Updated: 2026-12-28T14:05:33Z', 'Updated: 2026-12-28T14:35:02Z'],
+		['a few minutes ago', '12 minutes ago'],
+		['Updated less than a minute ago', 'Updated 1 minute ago'],
+		['Jane Doe · 3 hours ago', 'Jane Doe · 4 hours ago']
+	])('treats the stamp change %j -> %j as noise', (oldLine, newLine) => {
+		expect(isBoring(`Body text.\n\n${oldLine}`, `Body text.\n\n${newLine}`)).toBe(true);
+		expect(isBoring(`${pad}\n\n${oldLine}\n\nMore body.`, `${pad}\n\n${newLine}\n\nMore body.`)).toBe(true);
+	});
+
+	it.each([
+		// a soft line-wrap inside a paragraph is not a line edge
+		['The hearing has been moved to\nMarch 24 after a request.', 'The hearing has been moved to\nApril 2 after a request.'],
+		['The court will sit on March 24\nand again a week later.', 'The court will sit on March 31\nand again a week later.'],
+		// "may" the verb is not the month
+		['At least 12 may have died, officials said.', 'At least 48 may have died, officials said.'],
+		// a byline-looking sentence that opens with a date is still content
+		['By March 24 the troops had left the town.', 'By March 31 the troops had left the town.'],
+		['By Jane Doe on March 24, 2026 in Politics', 'By John Roe on March 24, 2026 in Politics']
+	])('does NOT hide the real edit %j -> %j (position edge cases)', (oldText, newText) => {
+		expect(isBoring(oldText, newText)).toBe(false);
+		expect(isBoring(`${pad}\n\n${oldText}`, `${pad}\n\n${newText}`)).toBe(false);
+	});
+
+	// The rule: only a line that is wholly a stamp is noise.
+	it.each([
+		['Election postponed to March 24', 'Election postponed to April 2'],
+		['Kickoff: 18:00', 'Kickoff: 20:45'],
+		['March 24', 'April 2'],
+		['24 March 2026', '25 March 2026'],
+		['Friday 27 March 2026', 'Saturday 28 March 2026'],
+		['March 24 marks one year since the invasion.', 'March 31 marks one year since the invasion.'],
+		['15:10 Ukraine and Saudi Arabia agreed a deal.', '15:42 Ukraine and Saudi Arabia agreed a deal.'],
+		['Ukraine and Saudi Arabia agreed a deal — 12:39 GMT+1', 'Ukraine and Saudi Arabia agreed a deal — 14:02 GMT+1'],
+		['The report, published on March 24, blames the minister.', 'The report, published on March 31, blames the minister.'],
+		['Doors open at 7:30 PM', 'Doors open at 8:00 PM'],
+		['- Hearing: 12 May 2026', '- Hearing: 19 May 2026']
+	])('a line with other words is content: %j -> %j is NOT boring', (oldLine, newLine) => {
+		expect(isBoring(oldLine, newLine)).toBe(false);
+		expect(isBoring(`${pad}\n\n${oldLine}\n\n${pad}`, `${pad}\n\n${newLine}\n\n${pad}`)).toBe(false);
+		expect(isBoring(`${pad}\n\nUpdated 3:10 PM\n\n${oldLine}`, `${pad}\n\nUpdated 4:10 PM\n\n${newLine}`)).toBe(false);
+	});
+
+	it('does not hide the headline edit when evaluated as a title or as the body heading', () => {
+		const body = (h: string) => `${h}\n\n${pad}`;
+		const asTitle = evaluateChange('Election postponed to March 24', pad, 'Election postponed to April 2', pad, {});
+		const asBody = evaluateChange('Election', body('Election postponed to March 24'), 'Election', body('Election postponed to April 2'), {});
+		expect(asTitle.isBoring).toBe(false);
+		expect(asBody.isBoring).toBe(false);
+	});
+
+	// Shapes taken from real stored diffs.
+	it.each([
+		['Updated 4m', 'Updated 1h'],
+		['5h ago', '6h ago'],
+		['First published on Thu 26 Mar 2026 09.00 CET', 'First published on Thu 26 Mar 2026 09.30 CET'],
+		['Last modified on Fri 27 Mar 2026 14.02 GMT', 'Last modified on Sat 28 Mar 2026 08.15 GMT']
+	])('a line that is wholly a stamp is noise: %j -> %j', (oldLine, newLine) => {
+		expect(isBoring(`${pad}\n\n${oldLine}\n\n${pad}`, `${pad}\n\n${newLine}\n\n${pad}`)).toBe(true);
+	});
+
+	// Bare tickers are noise on live blogs only; on an article they may be content.
+	it.each([
+		['LIVE Updated 12m', 'LIVE Updated 18m'],
+		['1m', '6m'],
+		['18.45', '18.47'],
+		['Sun 7 Jun 2026 18.45 CEST', 'Sun 7 Jun 2026 18.47 CEST'],
+		['March 24, 2026 10:15 GMT+5:30', 'March 25, 2026 11:15 GMT+5:30'],
+		['March 24, 2026 at 3:10 PM EST', 'March 25, 2026 at 9:00 AM EST'],
+		['200 shares', '900 shares']
+	])('bare ticker %j -> %j is noise on a live blog, content on an article', (oldLine, newLine) => {
+		const o = `${pad}\n\n${oldLine}\n\n${pad}`;
+		const n = `${pad}\n\n${newLine}\n\n${pad}`;
+		expect(isBoring(o, n, { ticking: true })).toBe(true);
+		expect(isBoring(o, n)).toBe(false);
+	});
+
+	// Found by review: each of these was hidden by an earlier, looser rule.
+	it.each([
+		['Kickoff: March 24, 18:00', 'Kickoff: April 2, 20:45'],
+		['Polls Close March 24 at 18:00', 'Polls Close March 24 at 21:00'],
+		['Trump Deadline: March 24, 20:00 EDT', 'Trump Deadline: April 7, 20:00 EDT'],
+		['By March 24 All Schools Will Close', 'By April 2 All Schools Will Close'],
+		['By 18:00 Friday, Hamas and Israel', 'By 12:00 Monday, Hamas and Israel'],
+		['18:00', '21:00'],
+		['10:00 – 12:00', '14:00 – 16:00'],
+		['3.50', '4.75'],
+		['3:16', '3:17'],
+		['5m', '50m'],
+		['30 days', '90 days'],
+		['2 hours', '12 hours'],
+		['Schedule\n10:00\nOpening remarks\n18:00\nVote', 'Schedule\n10:30\nOpening remarks\n20:00\nVote'],
+		['Timeline\nMarch 24\n09:00\nTroops cross the border.', 'Timeline\nApril 2\n09:00\nTroops cross the border.'],
+		['Live on Friday', 'Live on Saturday'],
+		['Live at 18:00', 'Live at 21:00'],
+		['Posted: Monday', 'Posted: Friday'],
+		['Updated 10:00 - 16:00 are the new opening hours', 'Updated 12:00 - 14:00 are the new opening hours'],
+		['Published Monday, the ban takes effect March 24', 'Published Friday, the ban takes effect March 24'],
+		['Published March 24, the report says rates will rise', 'Published April 2, the report says rates will rise'],
+		['He was sentenced to 6 months, read the ruling.', 'He was sentenced to 9 months, read the ruling.'],
+		['The suspect, a 24 y old man, was held.', 'The suspect, a 42 y old man, was held.'],
+		['The hostages were freed 3 days ago.', 'The hostages were freed 30 days ago.'],
+		['By Jane Doe in Paris', 'By Jane Doe in Kyiv'],
+		['By Jane Doe and John Roe | Updated 3:10 PM', 'By Jane Doe | Updated 3:10 PM'],
+		['As of March 24', 'As of April 2'],
+		// second review
+		['Temperature hit -10 degrees.', 'Temperature hit 10 degrees.'],
+		['The minister resigned.', 'The minister resigned?'],
+		['The toll is 1,000 people.', 'The toll is 1.000 people.'],
+		['The score was 6-1.', 'The score was 6/1.'],
+		['Ratio of 2:1 in favour.', 'Ratio of 2-1 in favour.'],
+		['Updated May 5 Guidance Requires Masks in Schools', 'Updated May 9 Guidance Requires Masks in Schools'],
+		['Published March 24 The Smith report found fraud.', 'Published April 2 The Smith report found fraud.'],
+		['Updated 14:00 Police confirm two dead.', 'Updated 16:00 Police confirm two dead.'],
+		['Saturday 16 May 2026, 21:00', 'Saturday 23 May 2026, 21:00'],
+		['Final | 16 May 2026 21:00 | Wembley', 'Final | 19 May 2026 20:00 | Wembley'],
+		['Eurovision final | Saturday 16 May 2026 21:00', 'Eurovision final | Saturday 23 May 2026 21:00'],
+		['He was last seen more than 2 hours ago.', 'He was last seen less than 2 hours ago.'],
+		['It ended after 3 hours. Ago Perez won.', 'It ended after 9 hours. Ago Perez won.']
+	])('never hides the real edit %j -> %j', (oldText, newText) => {
+		expect(isBoring(oldText, newText)).toBe(false);
+		expect(isBoring(`${pad}\n\n${oldText}\n\n${pad}`, `${pad}\n\n${newText}\n\n${pad}`)).toBe(false);
+		expect(isBoringTitleChange(oldText.replace(/\n/g, ' '), newText.replace(/\n/g, ' '))).toBe(false);
+	});
+
+	it.each([
+		['Views: 1204', 'Views: 1300'],
+		['Comments (12)', 'Comments (14)'],
+		['1,204 comments', '1,300 comments']
+	])('treats the counter line %j -> %j as noise', (oldLine, newLine) => {
+		expect(isBoring(`${pad}\n\n${oldLine}\n\n${pad}`, `${pad}\n\n${newLine}\n\n${pad}`)).toBe(true);
+	});
+
+	it('still treats engagement counters as noise', () => {
+		expect(isBoring(`${pad}\n\n1,204 comments`, `${pad}\n\n1,310 comments`)).toBe(true);
+	});
+
+	it('still treats punctuation-only tweaks in long text as noise', () => {
+		expect(isBoring(`${pad}He left - quickly.`, `${pad}He left — quickly.`)).toBe(true);
 	});
 });
 
@@ -283,3 +525,30 @@ describe('isPureAddition', () => {
 		expect(isPureAddition(old, new_)).toBe(false);
 	});
 });
+
+describe('isBoring — labelled date lines in other languages', () => {
+	const body = 'Der Rat stimmte über die Maßnahme ab, sie wurde nach langer Debatte mit neun zu vier Stimmen angenommen.';
+	const stamps: [string, string][] = [
+		['Stand: 29.12.2026 • 12:46 Uhr', 'Stand: 29.12.2026 • 14:31 Uhr'],
+		['Publié le 29/12/2026 à 06h45 , mis à jour le 29/12/2026 à 13h54', 'Publié le 29/12/2026 à 06h45 , mis à jour le 29/12/2026 à 14h36'],
+		['Publicado a las: 08:01 EST 28/12/2026 y modificado a las 08:42', 'Publicado a las: 08:01 EST 28/12/2026 y modificado a las 09:15'],
+		['Aktualisiert am 28.12.2026, 17.06 Uhr', 'Aktualisiert am 29.12.2026, 09.30 Uhr'],
+		['Aggiornato il 28/12/2026 alle 17:06', 'Aggiornato il 29/12/2026 alle 08:12']
+	];
+	it.each(stamps)('hides a change to the stamp line %s', (before, after) => {
+		expect(isBoring(`${before}\n\n${body}`, `${after}\n\n${body}`)).toBe(true);
+	});
+
+	const edits: [string, string][] = [
+		['Stand: 25:24', 'Stand: 26:24'], // a score in a live ticker: no date, not a stamp
+		['Stand: 29.12.2026 • 12 Tote', 'Stand: 29.12.2026 • 48 Tote'],
+		['Die Wahl wurde auf den 24.03.2027 verschoben.', 'Die Wahl wurde auf den 02.04.2027 verschoben.'],
+		['Stand der Verhandlungen: 29.12.2026 Einigung in Sicht', 'Stand der Verhandlungen: 30.12.2026 Einigung in Sicht'],
+		['29.12.2026', '30.12.2026'], // a bare date line carries no label
+		['Mis à jour : 3 morts', 'Mis à jour : 5 morts']
+	];
+	it.each(edits)('never hides %s -> %s', (before, after) => {
+		expect(isBoring(`${before}\n\n${body}`, `${after}\n\n${body}`)).toBe(false);
+	});
+});
+

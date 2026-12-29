@@ -34,3 +34,12 @@ export function rateLimit(key: string, maxRequests: number, windowMs: number): b
 	entry.count++;
 	return true;
 }
+
+/**
+ * True when `key` has already used up `maxRequests` in its current window.
+ * Does not count as an attempt.
+ */
+export function isRateLimited(key: string, maxRequests: number): boolean {
+	const entry = windows.get(key);
+	return Boolean(entry && entry.resetAt > Date.now() && entry.count >= maxRequests);
+}

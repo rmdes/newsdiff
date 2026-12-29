@@ -16,6 +16,8 @@ ENV NODE_ENV=production PORT=3000
 COPY --from=builder /app/build ./build
 # Source needed for migrations (src/lib/server/db/) and bot (src/bot/)
 COPY --from=builder /app/src ./src
+# Maintenance scripts (run with: node --import tsx/esm scripts/<name>.ts)
+COPY --from=builder /app/scripts ./scripts
 # Runtime deps (includes tsx for running TS files directly)
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./

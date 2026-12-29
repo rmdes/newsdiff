@@ -7,6 +7,9 @@ import { fetchAndParseFeed } from '../services/feed-parser';
 import { extractArticle, computeHash, LIVE_BLOG_SNAPSHOT_MS } from '../services/extractor';
 import { evaluateChange } from '../services/differ';
 import { archiveUrl, isArchiveEnabled } from '../services/archive';
+import { loadFurniture } from '../services/furniture';
+import { findArticlesDueForRecheck, QUIET_CATCH_UP_MS } from '../services/recheck';
+import { subscribeToHub, needsHubSubscription, newHubSecret, HUB_RENEW_BEFORE_MS } from '../services/websub';
 
 export interface FeedPollJobData {
 	feedId: number;
@@ -15,6 +18,7 @@ export interface FeedPollJobData {
 
 const USER_AGENT = 'NewsDiff/0.1 (+https://github.com/newsdiff; RSS feed monitor)';
 const MAX_CONSECUTIVE_ERRORS = 5;
+const SYNDICATE_DELAY_MS = 3 * 60 * 1000;
 const FETCH_TIMEOUT = 15000; // 15 seconds
 
 async function fetchWithUA(url: string): Promise<Response> {
@@ -36,7 +40,16 @@ async function fetchWithUA(url: string): Promise<Response> {
 	}
 }
 
-async function processArticle(articleUrl: string, feed: typeof feeds.$inferSelect) {
+/**
+ * Fetch one article, store a new version if its content changed, record the
+ * diff and queue syndication. Shared by the poller and the WebSub push handler.
+ */
+export async function processArticle(
+	articleUrl: string,
+	feed: typeof feeds.$inferSelect,
+	options: { syndicate?: boolean; sameUrlOnly?: boolean } = {}
+) {
+	const maySyndicate = options.syndicate ?? true;
 	const response = await fetchWithUA(articleUrl);
 	if (!response.ok) return;
 
@@ -48,6 +61,10 @@ async function processArticle(articleUrl: string, feed: typeof feeds.$inferSelec
 
 	// Use the final URL after redirects (e.g., http:// -> https://)
 	const finalUrl = response.url || articleUrl;
+
+	// A re-checked article that now redirects (removed -> homepage, login or
+	// consent page) must not turn the redirect target into a tracked article.
+	if (options.sameUrlOnly && finalUrl !== articleUrl) return;
 
 	const extracted = await extractArticle(html, finalUrl);
 	if (!extracted) return;
@@ -80,6 +97,7 @@ async function processArticle(articleUrl: string, feed: typeof feeds.$inferSelec
 		.update(articles)
 		.set({
 			lastCheckedAt: new Date(),
+			lastFetchedAt: new Date(),
 			checkCount: article.checkCount + 1
 		})
 		.where(eq(articles.id, article.id));
@@ -107,6 +125,8 @@ async function processArticle(articleUrl: string, feed: typeof feeds.$inferSelec
 			byline: extracted.byline,
 			contentText: extracted.content,
 			contentHash,
+			timeMarks: extracted.timeMarks,
+			navLines: extracted.navLines,
 			versionNumber
 		})
 		.onConflictDoNothing({ target: [versions.articleId, versions.versionNumber] })
@@ -132,7 +152,17 @@ async function processArticle(articleUrl: string, feed: typeof feeds.$inferSelec
 			latestVersion.contentText,
 			extracted.title,
 			extracted.content,
-			{ siteName: feed.siteName, ignoreTitleChanges: feed.ignoreTitleChanges, isLiveBlog: extracted.isLiveBlog }
+			{
+				siteName: feed.siteName,
+				ignoreTitleChanges: feed.ignoreTitleChanges,
+				isLiveBlog: extracted.isLiveBlog,
+				timeMarks: { old: latestVersion.timeMarks, new: extracted.timeMarks },
+				// The version is already stored: a failed lookup must not lose the diff.
+				furniture: await loadFurniture(feed.id, article.id, [...(latestVersion.navLines ?? []), ...extracted.navLines]).catch((err) => {
+					console.warn(`Furniture lookup failed for ${finalUrl}: ${err.message || err}`);
+					return new Set<string>();
+				})
+			}
 		);
 
 		const [newDiff] = await db
@@ -156,13 +186,39 @@ async function processArticle(articleUrl: string, feed: typeof feeds.$inferSelec
 			.where(eq(articles.id, article.id));
 
 		// Queue syndication only if this feed broadcasts and the diff is interesting
-		if (feed.syndicate && !change.isBoring) {
+		if (maySyndicate && feed.syndicate && !change.isBoring) {
 			const { createQueues } = await import('./queues');
 			const { syndicateQueue } = createQueues();
 			await syndicateQueue.add(`syndicate-diff-${newDiff.id}`, { diffId: newDiff.id }, {
+				// Let the rest of the feed be re-fetched first, so the syndicator's
+				// furniture re-check sees the same banner on this article's siblings.
+				delay: SYNDICATE_DELAY_MS,
 				attempts: 3,
 				backoff: { type: 'exponential', delay: 5000 }
 			});
+		}
+	}
+}
+
+/**
+ * Re-check a few articles that have dropped out of the feed (see services/recheck).
+ */
+export async function recheckOffFeedArticles(feed: typeof feeds.$inferSelect) {
+	const due = await findArticlesDueForRecheck(feed.id);
+
+	for (const article of due) {
+		// Measured from the last SUCCESSFUL fetch: a failed attempt must not make
+		// an old edit look fresh. Never fetched (e.g. before this column existed) = quiet.
+		const silentFor = article.lastFetchedAt ? Date.now() - article.lastFetchedAt.getTime() : Infinity;
+
+		// Stamp first: a page that now 404s, redirects elsewhere or fails to
+		// extract must not come back as "due" on every single poll.
+		await db.update(articles).set({ lastCheckedAt: new Date() }).where(eq(articles.id, article.id));
+
+		try {
+			await processArticle(article.url, feed, { syndicate: silentFor <= QUIET_CATCH_UP_MS, sameUrlOnly: true });
+		} catch (err: any) {
+			console.error(`Failed to re-check article ${article.url}: ${err.message || err}`);
 		}
 	}
 }
@@ -186,15 +242,24 @@ async function pollFeed(job: Job<FeedPollJobData>) {
 			lastSuccessAt: new Date()
 		};
 
-		// WebSub: if a hub was discovered and we're not already subscribed, subscribe
-		if (hubUrl && hubUrl !== feed.hubUrl) {
+		// WebSub: subscribe to a newly advertised hub, or renew a lease about to expire
+		if (hubUrl && needsHubSubscription(feed, hubUrl)) {
+			// A renewal keeps its secret, so pushes the hub signs before it has
+			// processed the renewal still verify. Only a different hub gets a new one.
+			const secret = hubUrl === feed.hubUrl && feed.hubSecret ? feed.hubSecret : newHubSecret();
+
+			// Everything is stored BEFORE asking: hubs may confirm (and even push)
+			// before the request returns. The provisional expiry is what the
+			// confirmation callback checks for, and if the hub never confirms it
+			// doubles as a retry throttle — one attempt per day.
+			await db
+				.update(feeds)
+				.set({ hubUrl, hubSecret: secret, hubLeaseExpiry: new Date(Date.now() + 2 * HUB_RENEW_BEFORE_MS) })
+				.where(eq(feeds.id, feedId));
+
 			try {
-				const { subscribeToHub } = await import('../services/websub');
 				const origin = process.env.ORIGIN || process.env.BOT_ORIGIN || '';
-				const callbackUrl = `${origin}/api/websub/${feedId}`;
-				const { secret } = await subscribeToHub({ hubUrl, feedUrl, callbackUrl });
-				feedUpdates.hubUrl = hubUrl;
-				feedUpdates.hubSecret = secret;
+				await subscribeToHub({ hubUrl, feedUrl, callbackUrl: `${origin}/api/websub/${feedId}`, secret });
 				console.log(`WebSub: subscribed feed ${feedId} (${feed.name}) to hub ${hubUrl}`);
 			} catch (err: any) {
 				console.warn(`WebSub: failed to subscribe feed ${feedId}: ${err.message}`);
@@ -213,6 +278,12 @@ async function pollFeed(job: Job<FeedPollJobData>) {
 				console.error(`Failed to process article ${item.url}: ${err.message || err}`);
 			}
 		}
+
+		// Its own failure domain: a re-check problem is not a feed failure and
+		// must not count towards auto-disabling the feed.
+		await recheckOffFeedArticles(feed).catch((err) => {
+			console.error(`Feed "${feed.name}": re-check of off-feed articles failed: ${err.message || err}`);
+		});
 
 		if (articleErrors > 0) {
 			console.log(`Feed ${feed.name}: ${items.length - articleErrors}/${items.length} articles processed (${articleErrors} failed)`);
