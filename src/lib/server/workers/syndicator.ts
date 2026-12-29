@@ -1,4 +1,6 @@
 import { Worker, type Job } from 'bullmq';
+import { evaluateChange } from '../services/differ';
+import { loadFurniture } from '../services/furniture';
 import { getRedisConnection } from './connection';
 import { db } from '../db';
 import { diffs, socialPosts } from '../db/schema';
@@ -17,6 +19,27 @@ export interface SyndicateJobData {
 
 const IMAGE_DIR = process.env.IMAGE_DIR || './images';
 
+type DiffWithVersions = {
+	articleId: number;
+	article: { isLiveBlog: boolean; feed: { id: number; siteName: string | null; ignoreTitleChanges: boolean } };
+	oldVersion: { title: string | null; contentText: string };
+	newVersion: { title: string | null; contentText: string };
+};
+
+/** True when the change is worth showing only if page furniture counts as content. */
+async function isFurnitureOnly(diff: DiffWithVersions): Promise<boolean> {
+	const furniture = await loadFurniture(diff.article.feed.id, diff.articleId);
+	if (furniture.size === 0) return false;
+	const judge = (known: ReadonlySet<string> | undefined) =>
+		evaluateChange(diff.oldVersion.title, diff.oldVersion.contentText, diff.newVersion.title, diff.newVersion.contentText, {
+			siteName: diff.article.feed.siteName,
+			ignoreTitleChanges: diff.article.feed.ignoreTitleChanges,
+			isLiveBlog: diff.article.isLiveBlog,
+			furniture: known
+		}).isBoring;
+	return judge(furniture) && !judge(undefined);
+}
+
 async function syndicate(job: Job<SyndicateJobData>) {
 	const diff = await db.query.diffs.findFirst({
 		where: eq(diffs.id, job.data.diffId),
@@ -28,6 +51,14 @@ async function syndicate(job: Job<SyndicateJobData>) {
 	});
 
 	if (!diff || diff.isBoring) return;
+
+	// Page furniture is judged again here: when the diff was recorded, the feed's
+	// other articles may not have been re-fetched yet, so a banner that had just
+	// appeared everywhere could not be recognised on the first article processed.
+	if (await isFurnitureOnly(diff)) {
+		await db.update(diffs).set({ isBoring: true }).where(eq(diffs.id, diff.id));
+		return;
+	}
 
 	const botProfile = await loadBotProfile();
 	const apPrefix = botProfile.postPrefix || '';

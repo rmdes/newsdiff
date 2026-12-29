@@ -1,4 +1,5 @@
 import { diffWords } from 'diff';
+import { withoutFurniture } from './furniture-lines';
 
 export interface DiffResult {
 	html: string;
@@ -269,6 +270,8 @@ export interface FeedPolicy {
 	ignoreTitleChanges?: boolean;
 	/** When true (per-article), pure-append content changes are boring. */
 	isLiveBlog?: boolean;
+	/** Lines the feed's other articles also carry (see services/furniture). */
+	furniture?: ReadonlySet<string>;
 }
 
 export interface ChangeEvaluation {
@@ -320,8 +323,13 @@ export function evaluateChange(
 
 	// A diff is boring when its content change is noise (timestamps, or — for live
 	// blogs — a pure append of new entries) AND its title change is absent/noise.
+	// Page furniture is left out of the judgement, never out of the stored text.
+	const oldOwn = withoutFurniture(oldContent, policy.furniture);
+	const newOwn = withoutFurniture(newContent, policy.furniture);
 	const contentBoring =
-		isBoring(oldContent, newContent, { ticking: policy.isLiveBlog === true }) ||
+		isBoring(oldOwn, newOwn, { ticking: policy.isLiveBlog === true }) ||
+		// On the full text: with a shared line filtered from one side only, an edit
+		// to it would pass for an addition.
 		(policy.isLiveBlog === true && isPureAddition(oldContent, newContent));
 	const isBoringResult = contentBoring && !titleChanged;
 

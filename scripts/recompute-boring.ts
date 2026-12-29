@@ -15,6 +15,7 @@ import { asc, eq, gt } from 'drizzle-orm';
 import { db } from '../src/lib/server/db/index';
 import { diffs } from '../src/lib/server/db/schema';
 import { evaluateChange } from '../src/lib/server/services/differ';
+import { loadFurniture } from '../src/lib/server/services/furniture';
 
 const BATCH_SIZE = 200;
 const MAX_EXAMPLES = 20;
@@ -45,7 +46,9 @@ async function main() {
 				{
 					siteName: diff.article.feed.siteName,
 					ignoreTitleChanges: diff.article.feed.ignoreTitleChanges,
-					isLiveBlog: diff.article.isLiveBlog
+					isLiveBlog: diff.article.isLiveBlog,
+					// As the feed's articles look now — not as they did when the diff was recorded.
+					furniture: await loadFurniture(diff.article.feed.id, diff.article.id)
 				}
 			);
 			const { isBoring } = change;

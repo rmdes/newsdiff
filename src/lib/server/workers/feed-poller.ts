@@ -7,6 +7,7 @@ import { fetchAndParseFeed } from '../services/feed-parser';
 import { extractArticle, computeHash, LIVE_BLOG_SNAPSHOT_MS } from '../services/extractor';
 import { evaluateChange } from '../services/differ';
 import { archiveUrl, isArchiveEnabled } from '../services/archive';
+import { loadFurniture } from '../services/furniture';
 import { findArticlesDueForRecheck, QUIET_CATCH_UP_MS } from '../services/recheck';
 import { subscribeToHub, needsHubSubscription, newHubSecret, HUB_RENEW_BEFORE_MS } from '../services/websub';
 
@@ -17,6 +18,7 @@ export interface FeedPollJobData {
 
 const USER_AGENT = 'NewsDiff/0.1 (+https://github.com/newsdiff; RSS feed monitor)';
 const MAX_CONSECUTIVE_ERRORS = 5;
+const SYNDICATE_DELAY_MS = 3 * 60 * 1000;
 const FETCH_TIMEOUT = 15000; // 15 seconds
 
 async function fetchWithUA(url: string): Promise<Response> {
@@ -148,7 +150,16 @@ export async function processArticle(
 			latestVersion.contentText,
 			extracted.title,
 			extracted.content,
-			{ siteName: feed.siteName, ignoreTitleChanges: feed.ignoreTitleChanges, isLiveBlog: extracted.isLiveBlog }
+			{
+				siteName: feed.siteName,
+				ignoreTitleChanges: feed.ignoreTitleChanges,
+				isLiveBlog: extracted.isLiveBlog,
+				// The version is already stored: a failed lookup must not lose the diff.
+				furniture: await loadFurniture(feed.id, article.id).catch((err) => {
+					console.warn(`Furniture lookup failed for ${finalUrl}: ${err.message || err}`);
+					return new Set<string>();
+				})
+			}
 		);
 
 		const [newDiff] = await db
@@ -176,6 +187,9 @@ export async function processArticle(
 			const { createQueues } = await import('./queues');
 			const { syndicateQueue } = createQueues();
 			await syndicateQueue.add(`syndicate-diff-${newDiff.id}`, { diffId: newDiff.id }, {
+				// Let the rest of the feed be re-fetched first, so the syndicator's
+				// furniture re-check sees the same banner on this article's siblings.
+				delay: SYNDICATE_DELAY_MS,
 				attempts: 3,
 				backoff: { type: 'exponential', delay: 5000 }
 			});
