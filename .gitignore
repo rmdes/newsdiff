@@ -31,3 +31,4 @@ newsdiffs/
 
 # Local corpus of fetched news pages (scripts/corpus)
 .corpus/
+src/lib/server/services/.differ-against.ts

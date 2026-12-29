@@ -8,18 +8,20 @@
  *   npm run corpus:replay -- --detail                   # print the changed lines
  *   npm run corpus:replay -- --json=before.json         # save the verdicts…
  *   npm run corpus:replay -- --compare=before.json      # …and see which ones a code change flipped
+ *   npm run corpus:replay -- --against=main --detail    # only the changes main's rules judge differently
  *
  * With <collection>/labels.json present ({ "<outlet>/<n>|<from>|<to>": "edit" | "noise" })
  * it also scores the code: edits hidden (must be none) and noise shown.
  * See scripts/corpus/README.md.
  */
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { diffLines } from 'diff';
 import { evaluateChange } from '../../src/lib/server/services/differ';
 import { extractArticle } from '../../src/lib/server/services/extractor';
-import { sharedLines } from '../../src/lib/server/services/furniture-lines';
+import { sharedLines, withoutFurniture } from '../../src/lib/server/services/furniture-lines';
 import { collectionDir, listRounds, parseArgs, readJson, type UrlMap } from './shared';
 
 interface Page {
@@ -42,7 +44,11 @@ interface Change {
 	ownLines: string[];
 	furnitureLines: number;
 	hidden: boolean;
+	/** The verdict of another revision's rules (--against), on the same furniture-free text. */
+	hiddenAgainst?: boolean;
 }
+
+type Judge = (oldTitle: string | null, oldContent: string, newTitle: string | null, newContent: string, policy: { isLiveBlog: boolean }) => { isBoring: boolean };
 
 type Label = 'edit' | 'noise';
 
@@ -91,7 +97,7 @@ async function extractRound(round: string, urls: UrlMap): Promise<Page[]> {
 
 const pageKey = (page: Page) => `${page.outlet}/${page.index}`;
 
-function findChanges(before: Page[], after: Page[]): { pairs: number; changes: Change[] } {
+function findChanges(before: Page[], after: Page[], against?: Judge): { pairs: number; changes: Change[] } {
 	const afterByKey = new Map(after.map((page) => [pageKey(page), page]));
 	const changes: Change[] = [];
 	let pairs = 0;
@@ -124,7 +130,12 @@ function findChanges(before: Page[], after: Page[]): { pairs: number; changes: C
 			titleChanged: verdict.titleChanged,
 			ownLines: changedLines.filter(({ line }) => !furniture.has(line)).map(({ line, sign }) => `${sign} ${line}`),
 			furnitureLines: changedLines.filter(({ line }) => furniture.has(line)).length,
-			hidden: verdict.isBoring
+			hidden: verdict.isBoring,
+			// Older rules know nothing of furniture: give them the text without it, so
+			// the two verdicts differ only by the rules being compared.
+			hiddenAgainst: against?.(old.title, withoutFurniture(old.content, furniture), now.title, withoutFurniture(now.content, furniture), {
+				isLiveBlog: now.isLiveBlog
+			}).isBoring
 		});
 	}
 	return { pairs, changes };
@@ -135,13 +146,15 @@ function printReport(from: string, to: string, pairs: number, changes: Change[],
 	console.log(`Collection "${collection}": ${from} → ${to}`);
 	console.log(`${pairs} articles compared, ${changes.length} changed: ${shown.length} shown, ${changes.length - shown.length} hidden\n`);
 
-	for (const change of changes) {
+	const disagrees = (change: Change) => change.hiddenAgainst !== undefined && change.hiddenAgainst !== change.hidden;
+	for (const change of flags.against ? changes.filter(disagrees) : changes) {
 		const label = labels[`${change.key}|${from}|${to}`];
 		const wrong = (label === 'edit' && change.hidden) || (label === 'noise' && !change.hidden);
 		console.log(
 			`${change.hidden ? 'hidden' : 'SHOWN '} ${change.key.padEnd(20)}${change.isLiveBlog ? ' live' : '     '}` +
 				`${change.titleChanged ? ' title' : '      '}  own lines ${String(change.ownLines.length).padStart(3)}, furniture ${String(change.furnitureLines).padStart(3)}` +
-				`${label ? `  [${label}${wrong ? ' — WRONG' : ''}]` : ''}`
+				`${label ? `  [${label}${wrong ? ' — WRONG' : ''}]` : ''}` +
+				`${disagrees(change) ? `  (${flags.against}: ${change.hiddenAgainst ? 'hidden' : 'shown'})` : ''}`
 		);
 		if (flags.detail) for (const line of change.ownLines.slice(0, DETAIL_LINES)) console.log(`         ${line.slice(0, 140)}`);
 	}
@@ -154,6 +167,31 @@ function printReport(from: string, to: string, pairs: number, changes: Change[],
 		console.log(`\nLabelled: ${labelled.length} of ${changes.length}`);
 		console.log(`  real edits hidden: ${editsHidden.length}${editsHidden.length ? ' — ' + editsHidden.map((c) => c.key).join(' ') : ''}`);
 		console.log(`  noise shown:       ${noiseShown.length}${noiseShown.length ? ' — ' + noiseShown.map((c) => c.key).join(' ') : ''}`);
+	}
+}
+
+function printDisagreements(ref: string, changes: Change[], labels: Record<string, Label>, from: string, to: string) {
+	const keys = (list: Change[]) => list.map((change) => change.key).join(' ') || '—';
+	const wronglyHidden = (hiddenBy: (change: Change) => boolean | undefined) =>
+		changes.filter((change) => labels[`${change.key}|${from}|${to}`] === 'edit' && hiddenBy(change)).length;
+	console.log(`\nAgainst ${ref}:`);
+	console.log(`  ${ref} hides, current shows: ${keys(changes.filter((c) => c.hiddenAgainst === true && !c.hidden))}`);
+	console.log(`  ${ref} shows, current hides: ${keys(changes.filter((c) => c.hiddenAgainst === false && c.hidden))}`);
+	console.log(`  labelled real edits hidden — ${ref}: ${wronglyHidden((c) => c.hiddenAgainst)}, current: ${wronglyHidden((c) => c.hidden)}`);
+}
+
+/** Another revision's evaluateChange, loaded from git. The copy sits beside the real one so its imports resolve. */
+async function loadJudge(ref: string): Promise<{ judge: Judge; cleanup: () => void }> {
+	if (!/^[\w./-]+$/.test(ref)) throw new Error(`Not a git revision: ${ref}`);
+	const copy = new URL('../../src/lib/server/services/.differ-against.ts', import.meta.url);
+	writeFileSync(copy, execFileSync('git', ['show', `${ref}:src/lib/server/services/differ.ts`]));
+	const cleanup = () => rmSync(copy, { force: true });
+	try {
+		const module = (await import(copy.href)) as { evaluateChange: Judge };
+		return { judge: module.evaluateChange, cleanup };
+	} catch (err) {
+		cleanup();
+		throw err;
 	}
 }
 
@@ -173,9 +211,13 @@ async function main() {
 
 	const dir = collectionDir(collection);
 	const urls = readJson<UrlMap>(join(dir, 'urls.json'), {});
-	const { pairs, changes } = findChanges(await extractRound(from, urls), await extractRound(to, urls));
+	const against = flags.against ? await loadJudge(flags.against) : undefined;
+	against?.cleanup();
+	const { pairs, changes } = findChanges(await extractRound(from, urls), await extractRound(to, urls), against?.judge);
+	const labels = readJson<Record<string, Label>>(join(dir, 'labels.json'), {});
 
-	printReport(from, to, pairs, changes, readJson<Record<string, Label>>(join(dir, 'labels.json'), {}));
+	printReport(from, to, pairs, changes, labels);
+	if (flags.against) printDisagreements(flags.against, changes, labels, from, to);
 	if (flags.compare) printFlips(flags.compare, changes);
 	if (flags.json) writeFileSync(flags.json, JSON.stringify(Object.fromEntries(changes.map((change) => [change.key, change.hidden])), null, '\t'));
 }

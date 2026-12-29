@@ -209,6 +209,17 @@ Then:
 3. Label the flips you read, so the next change is checked against them.
 4. Put the before/after numbers in the commit message.
 
+To compare two whole rule sets instead of before/after one edit — "does `main`
+hide something this branch shows?" — use `--against`:
+
+```bash
+npm run corpus:replay -- wide --against=main --detail 2>/dev/null
+```
+
+It prints only the disagreements, then which side hides more labelled real edits.
+The other revision is given the text without furniture, so the difference is the
+wording rules alone (and time marks, which older revisions do not have).
+
 An extractor change invalidates the extraction cache on its own (the cache is
 keyed by a hash of `extractor.ts` and `time-marks.ts`). A change in another file
 the extractor imports does not: delete the cache then — see [Troubleshooting](#troubleshooting).
@@ -275,6 +286,7 @@ npm run corpus:replay -- [collection] [--from=R] [--to=R] [--detail] [--json=FIL
 | `--detail` | off | Print up to 6 changed own lines per change. |
 | `--json=FILE` | — | Save `{ "<article key>": hidden? }` for this run. |
 | `--compare=FILE` | — | List verdicts that differ from a saved run. Same collection and rounds only. |
+| `--against=REF` | — | Also judge every change with the wording rules of git revision `REF` (its `differ.ts`), and list only the changes the two judge differently. |
 
 Environment: `CORPUS_DIR` (default `.corpus`).
 
