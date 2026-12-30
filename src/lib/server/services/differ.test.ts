@@ -526,6 +526,61 @@ describe('isPureAddition', () => {
 	});
 });
 
+describe('live blogs — Guardian-style stamps and entries added in two places', () => {
+	const head = 'Darts last 16\n\nLIVE Updated 16m ago\n\nTue 29 Dec 2026 19.47 CET First published on Tue 29 Dec 2026 19.39 CET\n\nKey events\n\n';
+	const body = '16m ago\n\nSet one\n\n40m ago\n\nPreamble\n\n16m ago\n\nSet one\n\nCross wins the first set with a 12-dart leg.\n\n40m ago\n\nPreamble\n\nGood evening and welcome.';
+	const old = head + body;
+
+	it('hides a tick from "now" to "1h ago"', () => {
+		const a = 'Key events\n\nnow\n\nDay 16 round-up\n\nUpdated 45s ago';
+		const b = 'Key events\n\n1h ago\n\nDay 16 round-up\n\nUpdated 1h ago';
+		expect(isBoring(a, b, { ticking: true })).toBe(true);
+		expect(isBoring(a, b)).toBe(false);
+	});
+
+	it('hides the header going from "LIVE Updated now" to "LIVE Updated 16m ago"', () => {
+		expect(isBoring('Title\n\nLIVE Updated now\n\nText', 'Title\n\nLIVE Updated 16m ago\n\nText', { ticking: true })).toBe(true);
+	});
+
+	it.each([
+		['Ban\n\nFrom 1 March 2027 10:00\n\nx', 'Ban\n\nFrom 1 April 2027 10:00\n\nx'],
+		['Delay\n\nnow 45m\n\nx', 'Delay\n\nnow 90m\n\nx'],
+		['Score\n\nFrom now on\n\nx', 'Score\n\nx'],
+		['He wants it\n\nNow\n\nx', 'He wants it\n\nx']
+	])('shows a change to text that merely contains "now" or "from": %j', (a, b) => {
+		expect(evaluateChange('T', a, 'T', b, { isLiveBlog: true }).isBoring).toBe(false);
+	});
+
+	it('keeps "now" inside a sentence', () => {
+		expect(isBoring('The talks are over now, he said', 'The talks are over, he said', { ticking: true })).toBe(false);
+	});
+
+	it('treats an entry added to the key-events list and to the body as a pure addition', () => {
+		const next =
+			'Darts last 16\n\nLIVE Updated now\n\nTue 29 Dec 2026 20.34 CET First published on Tue 29 Dec 2026 19.39 CET\n\nKey events\n\n' +
+			'now\n\nSet two\n\n1h ago\n\nSet one\n\n1h ago\n\nPreamble\n\nnow\n\nSet two\n\nJoyce holds in 13 darts.\n\n1h ago\n\nSet one\n\nCross wins the first set with a 12-dart leg.\n\n1h ago\n\nPreamble\n\nGood evening and welcome.';
+		expect(isPureAddition(old, next)).toBe(true);
+		expect(evaluateChange('T', old, 'T', next, { isLiveBlog: true }).isBoring).toBe(true);
+	});
+
+	it('still shows an added entry when an earlier entry was reworded', () => {
+		const next = (head + 'now\n\nSet two\n\n' + body).replace('a 12-dart leg', 'an 11-dart leg');
+		expect(isPureAddition(old, next)).toBe(false);
+		expect(evaluateChange('T', old, 'T', next, { isLiveBlog: true }).isBoring).toBe(false);
+	});
+
+	it('still shows an added entry when an earlier entry was removed', () => {
+		const next = (head + 'now\n\nSet two\n\n' + body).replace('Good evening and welcome.', '');
+		expect(isPureAddition(old, next)).toBe(false);
+		expect(evaluateChange('T', old, 'T', next, { isLiveBlog: true }).isBoring).toBe(false);
+	});
+
+	it('still shows entries that were reordered', () => {
+		const a = 'First entry text\n\nSecond entry text';
+		expect(isPureAddition(a, 'New\n\nSecond entry text\n\nFirst entry text')).toBe(false);
+	});
+});
+
 describe('isBoring — labelled date lines in other languages', () => {
 	const body = 'Der Rat stimmte über die Maßnahme ab, sie wurde nach langer Debatte mit neun zu vier Stimmen angenommen.';
 	const stamps: [string, string][] = [
