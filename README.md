@@ -115,11 +115,11 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-312 tests across 14 test files covering all core services:
+323 tests across 14 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
-| `differ` | 166 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
+| `differ` | 177 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
 | `extractor` | 28 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
 | `websub` | 21 | Subscription params, push signature verification, lease renewal |
 | `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |

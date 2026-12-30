@@ -109,6 +109,9 @@ const BARE_TICK = /\b\d{1,3} ?[smhd]\b/gi;
 const BARE_CLOCK = /\b\d{1,2}[:.]\d{2}\b/g;
 const LIVE_LABEL = /\bLIVE\b/g;
 const LIVE_COUNTER = /^\d[\d.,]{0,15} ?[km]? ?shares?$/i;
+// The newest entry of a live blog is stamped "now", its header "LIVE Updated now".
+// Only these whole lines, as written: "now 45m" or "From now on" is text.
+const LIVE_NOW = /^(?:(?:LIVE )?Updated )?now$/;
 
 const flagging = (src: string) => new RegExp(src, 'gi');
 const ISO_STAMP = flagging(ISO_STAMP_SRC);
@@ -122,7 +125,7 @@ const MAX_STAMP_LENGTH = 120;
 function isStampSegment(segment: string, ticking: boolean): boolean {
 	const text = segment.trim();
 	if (!text || text.length > MAX_STAMP_LENGTH) return false;
-	if (COUNTER.test(text) || (ticking && LIVE_COUNTER.test(text))) return true;
+	if (COUNTER.test(text) || (ticking && (LIVE_COUNTER.test(text) || LIVE_NOW.test(text)))) return true;
 
 	const seen = { dated: false, clock: false, yearless: false, label: false, ago: false, tick: false };
 	const drop = (key: keyof typeof seen) => () => ((seen[key] = true), ' ');
@@ -247,7 +250,22 @@ export function isPureAddition(oldText: string, newText: string): boolean {
 
 	// If nothing of OLD remains between the shared prefix and suffix, only new
 	// text was inserted — a pure addition.
-	return o.slice(start, oEnd).trim().length === 0;
+	if (o.slice(start, oEnd).trim().length === 0) return true;
+
+	// A live blog adds one entry in several places at once (its headline in the
+	// "key events" list, its text in the body). Still a pure addition when every
+	// published line is there, unchanged and in the same order.
+	const lines = (text: string) =>
+		stripTime(text, true)
+			.split('\n')
+			.map(normalizeWhitespace)
+			.filter((line) => line.replace(PUNCTUATION, '').replace(/\|/g, '') !== '');
+	const newLines = lines(newText);
+	let at = 0;
+	return lines(oldText).every((line) => {
+		at = newLines.indexOf(line, at) + 1;
+		return at > 0;
+	});
 }
 
 /**
