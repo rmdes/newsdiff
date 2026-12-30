@@ -3,6 +3,7 @@ import { db } from '$lib/server/db';
 import { diffs, socialPosts } from '$lib/server/db/schema';
 import { eq, and, lt, gt } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
+import { renderDiffView } from '$lib/server/services/differ';
 
 export const load: PageServerLoad = async ({ params }) => {
 	const id = Number(params.id);
@@ -50,8 +51,16 @@ export const load: PageServerLoad = async ({ params }) => {
 		}
 	}
 
+	// Built per request from the two versions, so every stored diff gets the
+	// current view (folded context, stamps unmarked).
+	const contentView = renderDiffView(diff.oldVersion.contentText, diff.newVersion.contentText, {
+		ticking: diff.article.isLiveBlog
+	});
+	const titleView = diff.diffHtml.match(/<div class="diff-title">[\s\S]*?<\/div>/)?.[0] ?? '';
+
 	return {
 		diff,
+		diffView: `${titleView}<div class="diff-content">${contentView}</div>`,
 		prevDiffId: prevDiff?.id ?? null,
 		nextDiffId: nextDiff?.id ?? null,
 		apPostUri: apPost?.postUri ?? null,

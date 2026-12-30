@@ -2,7 +2,8 @@
 	import { browser } from '$app/environment';
 
 	let { data } = $props();
-	const { diff, prevDiffId, nextDiffId, apPostUri, bskyPostUrl } = data;
+	// Derived: Previous/Next reuse this component with new data.
+	const { diff, diffView, prevDiffId, nextDiffId, apPostUri, bskyPostUrl } = $derived(data);
 
 	let isMobile = $state(false);
 	let shareMenuOpen = $state(false);
@@ -102,7 +103,7 @@
 
 <article class="diff-view">
 	<header>
-		<a href="/feed/{diff.article.feed.id}" class="feed-link">{diff.article.feed.name}</a>
+		<a href="/?feed={diff.article.feed.id}" class="feed-link">{diff.article.feed.name}</a>
 		<h1>{diff.newVersion.title || diff.oldVersion.title || 'Untitled'}</h1>
 		<div class="meta">
 			<a href={diff.article.url} target="_blank" rel="noopener">Original article</a>
@@ -156,7 +157,8 @@
 
 	<section class="diff-section">
 		<h2>Changes</h2>
-		<div class="diff-body">{@html diff.diffHtml}</div>
+		{#if !/<(ins|del)>/.test(diffView)}<p class="no-marks">No visible text changes between these two versions (timestamps or spacing only).</p>{/if}
+		<div class="diff-body">{@html diffView}</div>
 	</section>
 
 	<nav class="diff-nav">
@@ -214,6 +216,10 @@
 	.diff-section { margin-bottom: 2rem; }
 	.diff-section h2 { font-size: 1rem; color: var(--color-muted); margin-bottom: 0.5rem; border-bottom: 1px solid var(--color-border); padding-bottom: 0.25rem; }
 	.diff-body { line-height: 1.8; word-wrap: break-word; white-space: pre-line; }
+	.diff-body :global(.diff-fold) { margin: 0.5rem 0; color: var(--color-text-muted, #666); }
+	.diff-body :global(.diff-fold summary) { cursor: pointer; font-size: 0.85rem; padding: 0.25rem 0.6rem; border: 1px dashed var(--color-border); border-radius: 0.25rem; width: fit-content; }
+	.diff-body :global(.diff-fold[open] summary) { margin-bottom: 0.5rem; }
+	.no-marks { color: var(--color-text-muted, #666); font-style: italic; }
 	.diff-nav { display: flex; justify-content: space-between; padding-top: 1.5rem; border-top: 1px solid var(--color-border); }
 	.diff-nav a { color: var(--color-primary); text-decoration: none; }
 	.actions { display: flex; gap: 0.5rem; margin-top: 1rem; align-items: center; flex-wrap: wrap; }

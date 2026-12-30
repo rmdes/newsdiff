@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeDiff, isBoring, isBoringTitleChange, evaluateChange, isPureAddition } from './differ';
+import { computeDiff, renderDiffView, isBoring, isBoringTitleChange, evaluateChange, isPureAddition } from './differ';
 
 describe('evaluateChange', () => {
 	it('reports a real headline + body edit as a non-boring change with both diff sections', () => {
@@ -604,6 +604,99 @@ describe('isBoring — labelled date lines in other languages', () => {
 	];
 	it.each(edits)('never hides %s -> %s', (before, after) => {
 		expect(isBoring(`${before}\n\n${body}`, `${after}\n\n${body}`)).toBe(false);
+	});
+});
+
+describe('computeDiff — stamps are not marked as changes', () => {
+	it('leaves a line that only ticked unmarked, showing how it reads now', () => {
+		const result = computeDiff('Title\n\nUpdated 3 hours ago\n\nThe vote passed.', 'Title\n\nUpdated 4 hours ago\n\nThe vote failed.');
+		expect(result.html).toContain('Updated 4 hours ago');
+		expect(result.html).not.toContain('<del>3</del>');
+		expect(result.html).toContain('<del>passed</del><ins>failed</ins>');
+		expect(result.charsAdded).toBe(6);
+	});
+
+	it('leaves bare live-blog timers unmarked only in live mode', () => {
+		const a = 'Key events\n\n45s\n\nSet one';
+		const b = 'Key events\n\n1h\n\nSet one';
+		expect(computeDiff(a, b, { ticking: true }).html).not.toContain('<ins>');
+		expect(computeDiff(a, b).html).toContain('<ins>1h</ins>');
+	});
+
+	it('still marks a changed date inside a sentence', () => {
+		const result = computeDiff('Intro\n\nElection postponed to March 24, he said.', 'Intro\n\nElection postponed to April 2, he said.');
+		expect(result.html).toContain('<del>March 24</del><ins>April 2</ins>');
+	});
+
+	it('keeps every line of the new text', () => {
+		const next = 'A\n\nB changed\n\nC <b>\n\nD';
+		const plain = computeDiff('A\n\nB\n\nC <b>\n\nD', next).html.replace(/<del>.*?<\/del>/gs, '').replace(/<\/?ins>/g, '');
+		expect(plain).toBe('A\n\nB changed\n\nC &lt;b&gt;\n\nD');
+	});
+});
+
+describe('computeDiff — what stays marked, and cost', () => {
+	it('marks a relative time that changes inside a sentence', () => {
+		expect(computeDiff('Intro\n\nThe blast was 2 hours ago.', 'Intro\n\nThe blast was 5 minutes ago.').html).toContain('<ins>');
+	});
+
+	it('leaves a stamp segment beside a byline unmarked', () => {
+		expect(computeDiff('By Jane Doe | Updated 3:10 PM\n\nText', 'By Jane Doe | Updated 4:25 PM\n\nText').html).not.toContain('<ins>');
+	});
+
+	it('handles two unrelated 1,000-paragraph texts quickly', () => {
+		const words = (seed: number) => Array.from({ length: 18 }, (_, i) => `w${(seed * 31 + i * 17) % 9973}`).join(' ');
+		const a = Array.from({ length: 1000 }, (_, i) => words(i)).join('\n\n');
+		const b = Array.from({ length: 1000 }, (_, i) => words(i + 5000)).join('\n\n');
+		const started = Date.now();
+		const result = computeDiff(a, b);
+		expect(Date.now() - started).toBeLessThan(4000);
+		expect(result.html.replace(/<del>[\s\S]*?<\/del>/g, '').replace(/<[^>]+>/g, '')).toBe(b);
+	});
+
+	it('handles empty sides', () => {
+		expect(computeDiff('', 'New text').html).toBe('<ins>New text</ins>');
+		expect(computeDiff('Old text', '').html).toBe('<del>Old text</del>');
+	});
+});
+
+describe('renderDiffView', () => {
+	const paragraphs = (n: number, from = 1) => Array.from({ length: n }, (_, i) => `Paragraph ${from + i}.`);
+	const article = (middle: string) => [...paragraphs(10), middle, ...paragraphs(10, 11)].join('\n\n');
+
+	it('folds long unchanged stretches and keeps a paragraph of context around the change', () => {
+		const html = renderDiffView(article('The count was 12.'), article('The count was 48.'));
+		expect(html).toContain('<del>12</del><ins>48</ins>');
+		expect(html.match(/<details class="diff-fold">/g)).toHaveLength(2);
+		expect(html).toContain('<summary>9 unchanged paragraphs</summary>');
+		const visible = html.replace(/<details[\s\S]*?<\/details>/g, '');
+		expect(visible).toContain('Paragraph 10.');
+		expect(visible).toContain('Paragraph 11.');
+		expect(visible).not.toContain('Paragraph 5.');
+	});
+
+	it('loses no text: unfolded, it reads as the new article', () => {
+		const next = article('The count was 48.');
+		const text = renderDiffView(article('The count was 12.'), next).replace(/<del>.*?<\/del>/gs, '').replace(/<summary>.*?<\/summary>/g, '').replace(/<\/?details[^>]*>/g, '\n').replace(/<[^>]+>/g, '');
+		expect(text.replace(/\s+/g, ' ').trim()).toBe(next.replace(/\s+/g, ' '));
+	});
+
+	it('does not fold a short article', () => {
+		expect(renderDiffView('One.\n\nTwo.\n\nThree.', 'One.\n\nTwo!\n\nThree.')).not.toContain('<details');
+	});
+
+	it('escapes article text inside folds', () => {
+		const html = renderDiffView(['<script>x</script>', ...paragraphs(6), 'end'].join('\n\n'), ['<script>x</script>', ...paragraphs(6), 'END'].join('\n\n'));
+		expect(html).not.toContain('<script>');
+	});
+});
+
+describe('evaluateChange — pages that are only a copyright footer', () => {
+	it('hides a change between two footer-only captures', () => {
+		const footer = (v: string) => `©\n\n2026\n\nExample News & Media Limited or its affiliated companies. All rights reserved.\n\n(dcr, ${v})`;
+		expect(evaluateChange('Cartoon', footer('a'), 'Cartoon', footer('b')).isBoring).toBe(true);
+		expect(evaluateChange('Cartoon', footer('a'), 'Cartoon: new title', footer('b')).isBoring).toBe(false);
+		expect(evaluateChange('T', footer('a'), 'T', 'A real article has replaced the footer here.').isBoring).toBe(false);
 	});
 });
 
