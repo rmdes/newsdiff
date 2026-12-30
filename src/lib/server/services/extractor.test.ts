@@ -177,3 +177,31 @@ describe('extractArticle — navLines', () => {
 		expect(Date.now() - started).toBeLessThan(5000);
 	});
 });
+
+describe('extractArticle — pages with no article text', () => {
+	const page = (body: string) => `<html><head><title>Photos of the day</title></head><body><main><figure><img src="/a.jpg"></figure>${body}</main></body></html>`;
+
+	it('does not treat a lone copyright footer as an article', async () => {
+		const footer = '<footer><p>© 2026 Example News &amp; Media Limited or its affiliated companies. All rights reserved.</p><p>(dcr, a)</p></footer>';
+		expect(await extractArticle(page(footer), 'https://example.com/gallery/photos')).toBeNull();
+	});
+
+	it('still extracts a short article that merely ends with a copyright line', async () => {
+		const text = '<p>The council voted on the measure and it passed by nine votes to four after a long debate, the mayor said.</p><p>The opposition called the vote a mistake and promised to challenge it in court.</p><p>© 2026 Example News. All rights reserved.</p>';
+		const result = await extractArticle(page(text), 'https://example.com/news/vote');
+		expect(result?.content).toContain('nine votes to four');
+	});
+
+	it('keeps a short notice about a copyright complaint', async () => {
+		const text = '<article><h1>Removed</h1><p>Copyright complaint: this article has been removed after a claim by the rights holder, and the newsroom is reviewing the claim with its lawyers this week.</p></article>';
+		const result = await extractArticle(`<html><head><title>Removed</title></head><body>${text}</body></html>`, 'https://example.com/news/removed');
+		expect(result?.content).toContain('has been removed');
+	});
+
+	it('keeps a short video page that credits a photo', async () => {
+		const text = '<article><h1>Morning programme</h1><p>Video. The morning programme looks at the vote in the chamber and what the opposition plans to do next week. Photo © Example Agency</p></article>';
+		const result = await extractArticle(`<html><head><title>Morning programme</title></head><body>${text}</body></html>`, 'https://example.com/video/1');
+		expect(result?.content).toContain('morning programme looks');
+	});
+});
+

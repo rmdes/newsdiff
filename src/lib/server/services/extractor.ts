@@ -171,6 +171,18 @@ function pageEvidence(html: string, content: string): Pick<ExtractedArticle, 'ti
 	return evidence;
 }
 
+/**
+ * A page with no article text (a photo gallery, a cartoon) can leave the
+ * extractor holding nothing but the site's copyright footer. That is not an
+ * article, and tracking it only records the footer's own churn.
+ */
+const MAX_FOOTER_LENGTH = 300;
+
+function isOnlyCopyrightFooter(content: string): boolean {
+	// ponytail: only a text that opens with the notice; a short piece that merely credits a photo is kept.
+	return content.length < MAX_FOOTER_LENGTH && /^\s*(©|\(c\)\s*\d{4}|copyright\s*(©|\(c\)|\d{4}))/i.test(content);
+}
+
 async function extractContent(html: string, url: string): Promise<ExtractedContent | null> {
 	// Microformats2 first: IndieWeb sites mark the real post content explicitly,
 	// so reading mf2 properties avoids scraping page chrome into short posts.
@@ -184,7 +196,7 @@ async function extractContent(html: string, url: string): Promise<ExtractedConte
 
 		if (result?.content) {
 			const content = htmlToStructuredText(result.content);
-			if (content && content.length >= 50 && !looksLikeFeedListing(content)) {
+			if (content && content.length >= 50 && !looksLikeFeedListing(content) && !isOnlyCopyrightFooter(content)) {
 				return {
 					title: result.title || '',
 					byline: result.author || null,
@@ -211,7 +223,7 @@ function extractWithReadability(html: string, url: string): ExtractedContent | n
 	if (!content || content.length < 50) return null;
 
 	// Reject feed listings even from Readability
-	if (looksLikeFeedListing(content)) return null;
+	if (looksLikeFeedListing(content) || isOnlyCopyrightFooter(content)) return null;
 
 	return {
 		title: article.title || '',
