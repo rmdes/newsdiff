@@ -10,19 +10,24 @@
  *
  *   node --import tsx/esm scripts/recompute-boring.ts            # dry run
  *   node --import tsx/esm scripts/recompute-boring.ts --apply
+ *   node --import tsx/esm scripts/recompute-boring.ts --from-id=1500   # only diffs with id >= 1500
  */
 import { asc, eq, gt } from 'drizzle-orm';
 import { db } from '../src/lib/server/db/index';
 import { diffs } from '../src/lib/server/db/schema';
 import { evaluateChange } from '../src/lib/server/services/differ';
 import { loadFurniture } from '../src/lib/server/services/furniture';
+import { isRepeatedChange } from '../src/lib/server/services/repeat';
 
 const BATCH_SIZE = 200;
 const MAX_EXAMPLES = 20;
 const apply = process.argv.includes('--apply');
+const unknownArg = process.argv.slice(2).find((a) => a !== '--apply' && !/^--from-id=\d+$/.test(a));
+if (unknownArg) throw new Error(`Unknown argument ${unknownArg} (use --apply, --from-id=N)`);
+const fromId = Number(process.argv.find((a) => a.startsWith('--from-id='))?.split('=')[1] ?? 0);
 
 async function main() {
-	let lastId = 0;
+	let lastId = Math.max(0, fromId - 1);
 	let checked = 0;
 	const flipped = { nowVisible: 0, nowBoring: 0 };
 	const examples: string[] = [];
@@ -52,7 +57,14 @@ async function main() {
 					furniture: await loadFurniture(diff.article.feed.id, diff.article.id, [...(diff.oldVersion.navLines ?? []), ...(diff.newVersion.navLines ?? [])])
 				}
 			);
-			const { isBoring } = change;
+			const isBoring =
+				change.isBoring ||
+				(await isRepeatedChange(
+					diff.article.id,
+					{ title: diff.oldVersion.title, contentHash: diff.oldVersion.contentHash },
+					{ title: diff.newVersion.title, contentHash: diff.newVersion.contentHash },
+					diff.id
+				));
 			if (isBoring === diff.isBoring) continue;
 
 			if (isBoring) flipped.nowBoring++;

@@ -8,6 +8,7 @@ import { extractArticle, computeHash, LIVE_BLOG_SNAPSHOT_MS } from '../services/
 import { evaluateChange } from '../services/differ';
 import { archiveUrl, isArchiveEnabled } from '../services/archive';
 import { loadFurniture } from '../services/furniture';
+import { isRepeatedChange } from '../services/repeat';
 import { findArticlesDueForRecheck, QUIET_CATCH_UP_MS } from '../services/recheck';
 import { subscribeToHub, needsHubSubscription, newHubSecret, HUB_RENEW_BEFORE_MS } from '../services/websub';
 
@@ -165,6 +166,17 @@ export async function processArticle(
 			}
 		);
 
+		// The same flip seen again is not news. A failed lookup shows the diff.
+		const isRepeat = await isRepeatedChange(
+			article.id,
+			{ title: latestVersion.title, contentHash: latestVersion.contentHash },
+			{ title: extracted.title, contentHash }
+		).catch((err) => {
+			console.warn(`Repeat lookup failed for ${finalUrl}: ${err.message || err}`);
+			return false;
+		});
+		const isBoring = change.isBoring || isRepeat;
+
 		const [newDiff] = await db
 			.insert(diffs)
 			.values({
@@ -176,7 +188,7 @@ export async function processArticle(
 				diffHtml: change.diffHtml,
 				charsAdded: change.charsAdded,
 				charsRemoved: change.charsRemoved,
-				isBoring: change.isBoring
+				isBoring
 			})
 			.returning();
 
@@ -186,7 +198,7 @@ export async function processArticle(
 			.where(eq(articles.id, article.id));
 
 		// Queue syndication only if this feed broadcasts and the diff is interesting
-		if (maySyndicate && feed.syndicate && !change.isBoring) {
+		if (maySyndicate && feed.syndicate && !isBoring) {
 			const { createQueues } = await import('./queues');
 			const { syndicateQueue } = createQueues();
 			await syndicateQueue.add(`syndicate-diff-${newDiff.id}`, { diffId: newDiff.id }, {
