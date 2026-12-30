@@ -18,6 +18,7 @@ Draws inspiration from [newsdiffs](https://github.com/danielsci/newsdiffs), [dif
 - "Boring" diff detection — hides a change only when the whole line that changed is a timestamp ("Updated 3:10 PM", "3 hours ago"), an engagement counter or a tiny punctuation tweak. A date or time inside a headline or sentence is always treated as a real edit; when in doubt, the diff is shown
 - Page furniture is not an edit — a line that at least half of a feed's other recent articles also carry (promo links, "latest news" lists, alert banners), or that sits in a rail of link cards on its own page and that two other articles carry, is left out when judging a change
 - A flip seen before is not news — when a page keeps switching between the same two states (two server variants, an A/B test), the same transition is shown twice, so a change, its revert and a repeat of the change all appear; from the third identical transition on it is hidden
+- Diff pages show the change, not the article — unchanged stretches are folded with a paragraph of context, and a paragraph that differs only in its timestamp is shown unmarked
 - A page with no article text (photo gallery, cartoon) is not tracked on the strength of its copyright footer alone
 - Ticking timestamps in any language — a stamp the page marks with `<time datetime>` ("Vor 7 Minuten", "idag 12:59") is ignored while the moment it names is unchanged; a date that actually moves is always shown
 - WebSub support — instant push updates from hubs, with polling as fallback
@@ -115,11 +116,11 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-323 tests across 14 test files covering all core services:
+336 tests across 14 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
-| `differ` | 177 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
+| `differ` | 190 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
 | `extractor` | 28 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
 | `websub` | 21 | Subscription params, push signature verification, lease renewal |
 | `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |

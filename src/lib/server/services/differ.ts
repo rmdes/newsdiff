@@ -1,4 +1,4 @@
-import { diffWords } from 'diff';
+import { diffArrays, diffWords } from 'diff';
 import { withoutFurniture } from './furniture-lines';
 import { withMomentsForStamps } from './time-marks';
 
@@ -8,27 +8,129 @@ export interface DiffResult {
 	charsRemoved: number;
 }
 
-export function computeDiff(oldText: string, newText: string): DiffResult {
-	const changes = diffWords(oldText, newText);
+export interface DiffOptions {
+	/** Live blog: relative timers tick on every entry. */
+	ticking?: boolean;
+}
+
+type DiffBlock = { same: string[] } | { html: string };
+const PARAGRAPH_BREAK = /\n{2,}/;
+const WORD_DIFF_TIMEOUT_MS = 1500;
+
+/**
+ * The change as a reader should see it, line by line. A line that differs only
+ * in its timestamp ("3h ago" -> "4h ago") is not a change: it is shown as it
+ * reads now, unmarked. What did change is word-diffed hunk by hunk.
+ */
+function diffBlocks(oldText: string, newText: string, ticking: boolean): { blocks: DiffBlock[]; charsAdded: number; charsRemoved: number } {
+	// Paragraphs are compared by what is left once a segment that is wholly a
+	// stamp is taken out. A time inside a sentence stays: for display, "2 hours
+	// ago" -> "5 minutes ago" in running text is marked.
+	const keys = new Map<string, string>();
+	const keyOf = (paragraph: string) => {
+		let key = keys.get(paragraph);
+		if (key === undefined) keys.set(paragraph, (key = normalizeWhitespace(stripTime(paragraph, ticking, false))));
+		return key;
+	};
+	const oldParagraphs = oldText.split(PARAGRAPH_BREAK);
+	const newParagraphs = newText.split(PARAGRAPH_BREAK);
+	const parts = diffArrays(oldParagraphs.map(keyOf), newParagraphs.map(keyOf));
+	const blocks: DiffBlock[] = [];
 	let charsAdded = 0;
 	let charsRemoved = 0;
+	let oldAt = 0;
+	let newAt = 0;
+	const take = (from: string[], at: number, count: number) => from.slice(at, at + count);
 
-	const html = changes
-		.map((part) => {
-			const escaped = escapeHtml(part.value);
-			if (part.added) {
-				charsAdded += part.value.length;
-				return `<ins>${escaped}</ins>`;
-			}
-			if (part.removed) {
-				charsRemoved += part.value.length;
-				return `<del>${escaped}</del>`;
-			}
-			return escaped;
-		})
-		.join('');
+	for (let i = 0; i < parts.length; i++) {
+		const part = parts[i];
+		if (!part.added && !part.removed) {
+			blocks.push({ same: take(newParagraphs, newAt, part.count) });
+			oldAt += part.count;
+			newAt += part.count;
+			continue;
+		}
+		// A removed run followed by an added run is one hunk.
+		const next = parts[i + 1];
+		const removedCount = part.removed ? part.count : 0;
+		const addedCount = part.added ? part.count : part.removed && next?.added ? next.count : 0;
+		if (part.removed && next?.added) i++;
+		const removed = take(oldParagraphs, oldAt, removedCount).join('\n\n');
+		const added = take(newParagraphs, newAt, addedCount).join('\n\n');
+		oldAt += removedCount;
+		newAt += addedCount;
+		// A hunk too large to word-diff in time is shown as replaced wholesale.
+		const words = diffWords(removed, added, { timeout: WORD_DIFF_TIMEOUT_MS }) ?? [
+			{ value: removed, removed: true, added: false },
+			{ value: added, removed: false, added: true }
+		];
+		const html = words
+			.filter((word) => word.value !== '')
+			.map((word) => {
+				const escaped = escapeHtml(word.value);
+				if (word.added) {
+					charsAdded += word.value.length;
+					return `<ins>${escaped}</ins>`;
+				}
+				if (word.removed) {
+					charsRemoved += word.value.length;
+					return `<del>${escaped}</del>`;
+				}
+				return escaped;
+			})
+			.join('');
+		blocks.push({ html });
+	}
+	return { blocks, charsAdded, charsRemoved };
+}
 
+export function computeDiff(oldText: string, newText: string, options: DiffOptions = {}): DiffResult {
+	const { blocks, charsAdded, charsRemoved } = diffBlocks(oldText, newText, options.ticking === true);
+	const html = blocks.map((block) => ('same' in block ? escapeHtml(block.same.join('\n\n')) : block.html)).join('\n\n');
 	return { html, charsAdded, charsRemoved };
+}
+
+const CONTEXT_PARAGRAPHS = 1;
+const MIN_PARAGRAPHS_TO_FOLD = 3;
+
+/**
+ * The same diff for the diff page: long unchanged stretches are folded into a
+ * <details>, keeping a paragraph of context on each side of a change, so a
+ * one-word edit in a long article is not buried in the article.
+ */
+export function renderDiffView(oldText: string, newText: string, options: DiffOptions = {}): string {
+	const { blocks } = diffBlocks(oldText, newText, options.ticking === true);
+	const text = (paragraphs: string[]) => escapeHtml(paragraphs.join('\n\n'));
+	return blocks
+		.map((block, index) => {
+			if (!('same' in block)) return block.html;
+			const paragraphs = block.same;
+			const keepBefore = index === 0 ? 0 : CONTEXT_PARAGRAPHS;
+			const keepAfter = index === blocks.length - 1 ? 0 : CONTEXT_PARAGRAPHS;
+			const folded = paragraphs.length - keepBefore - keepAfter;
+			if (folded < MIN_PARAGRAPHS_TO_FOLD) return text(paragraphs);
+			const to = paragraphs.length - keepAfter;
+			return [
+				text(paragraphs.slice(0, keepBefore)),
+				`<details class="diff-fold"><summary>${folded} unchanged paragraphs</summary>${text(paragraphs.slice(keepBefore, to))}</details>`,
+				text(paragraphs.slice(to))
+			]
+				.filter(Boolean)
+				.join('\n\n');
+		})
+		.join('\n\n');
+}
+
+/**
+ * A page with no article text (a photo gallery, a cartoon) can leave the
+ * extractor holding nothing but the site's copyright footer. That is not an
+ * article, and tracking it only records the footer's own churn.
+ */
+const MAX_FOOTER_LENGTH = 300;
+
+export function isOnlyCopyrightFooter(content: string): boolean {
+	// ponytail: only a text that opens with the notice; a short piece that merely credits a photo is kept.
+	return content.length < MAX_FOOTER_LENGTH && /^\s*(©|\(c\)\s*\d{4}|copyright\s*(©|\(c\)|\d{4}))/i.test(content);
 }
 
 function normalizeWhitespace(s: string): string {
@@ -173,8 +275,8 @@ function isLabelledDateLine(line: string): boolean {
 	return hasLabel && hasDate && rest === '';
 }
 
-function stripTime(s: string, ticking: boolean): string {
-	return s
+function stripTime(s: string, ticking: boolean, inSentences = true): string {
+	const text = s
 		.replace(/[ \t]+/g, ' ')
 		.split('\n')
 		.map((line) =>
@@ -183,8 +285,8 @@ function stripTime(s: string, ticking: boolean): string {
 				.filter((segment) => !isStampSegment(segment, ticking))
 				.join('|')
 		)
-		.join('\n')
-		.replace(ticking ? AGO : AGO_FAST, '');
+		.join('\n');
+	return inSentences ? text.replace(ticking ? AGO : AGO_FAST, '') : text;
 }
 
 /** Normalize for change comparison: collapse whitespace AND strip timestamps. */
@@ -357,7 +459,7 @@ export function evaluateChange(
 	const titleDiff = titleChanged
 		? computeDiff(oldT, newT)
 		: { html: '', charsAdded: 0, charsRemoved: 0 };
-	const contentDiff = computeDiff(oldContent, newContent);
+	const contentDiff = computeDiff(oldContent, newContent, { ticking: policy.isLiveBlog === true });
 
 	const diffHtml = [
 		titleChanged ? `<div class="diff-title">${titleDiff.html}</div>` : '',
@@ -373,6 +475,8 @@ export function evaluateChange(
 	const newOwn = withoutFurniture(newContent, policy.furniture);
 	const options = { ticking: policy.isLiveBlog === true };
 	const contentBoring =
+		// Not an article on either side: only the site's footer was ever captured.
+		(isOnlyCopyrightFooter(oldContent) && isOnlyCopyrightFooter(newContent)) ||
 		isBoring(oldOwn, newOwn, options) ||
 		// A stamp the page marks as a time is compared by its moment, not its
 		// wording. Tried as well as the text rules, never instead of them.

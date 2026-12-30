@@ -1,3 +1,4 @@
+import { isOnlyCopyrightFooter } from './differ';
 import { Readability } from '@mozilla/readability';
 import { JSDOM } from 'jsdom';
 import { mf2 } from 'microformats-parser';
@@ -169,18 +170,6 @@ function pageEvidence(html: string, content: string): Pick<ExtractedArticle, 'ti
 	const evidence = { timeMarks: timeMarksOf(document), navLines: isMarkedUpPost ? [] : collectNavLines(document, content) };
 	dom.window.close(); // a parsed page is large; do not wait for the collector
 	return evidence;
-}
-
-/**
- * A page with no article text (a photo gallery, a cartoon) can leave the
- * extractor holding nothing but the site's copyright footer. That is not an
- * article, and tracking it only records the footer's own churn.
- */
-const MAX_FOOTER_LENGTH = 300;
-
-function isOnlyCopyrightFooter(content: string): boolean {
-	// ponytail: only a text that opens with the notice; a short piece that merely credits a photo is kept.
-	return content.length < MAX_FOOTER_LENGTH && /^\s*(©|\(c\)\s*\d{4}|copyright\s*(©|\(c\)|\d{4}))/i.test(content);
 }
 
 async function extractContent(html: string, url: string): Promise<ExtractedContent | null> {
