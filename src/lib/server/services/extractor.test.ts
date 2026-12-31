@@ -260,3 +260,27 @@ describe('extractArticle — link preview cards inside a post', () => {
 	});
 });
 
+describe('extractArticle — archive pages marked up as a feed', () => {
+	const entry = (n: number) => `<article class="h-entry"><a class="u-url" href="https://blog.example/notes/${n}/"></a>
+		<div class="e-content"><p>Post number ${n} with enough words to look like a real paragraph of text.</p></div></article>`;
+	const text = '<p>' + 'A long paragraph of ordinary article prose that a reader would call the body of the page. '.repeat(8) + '</p>';
+
+	it('does not track a page that is a feed of posts and has no post of its own', async () => {
+		const html = `<html><body><main class="h-feed"><h1 class="p-name">All notes (2966 total)</h1>${[1, 2, 3, 4, 5].map(entry).join('')}</main></body></html>`;
+		expect(await extractArticle(html, 'https://blog.example/notes/page/85/')).toBeNull();
+	});
+
+	it('still reads a post that has a feed of related posts beside it', async () => {
+		const html = `<html><body><article class="h-entry"><a class="u-url" href="https://blog.example/notes/9/"></a>
+			<div class="e-content"><p>The post itself.</p></div></article>
+			<aside class="h-feed">${[1, 2, 3, 4].map(entry).join('')}</aside></body></html>`;
+		expect((await extractArticle(html, 'https://blog.example/notes/9/'))?.content).toBe('The post itself.');
+	});
+
+	it('still reads an unmarked article beside a short list of posts', async () => {
+		const html = `<html><head><title>Report</title></head><body><article><h1>Report</h1>${text}${text}</article>
+			<aside class="h-feed">${[1, 2].map(entry).join('')}</aside></body></html>`;
+		expect((await extractArticle(html, 'https://news.example/report'))?.content).toContain('ordinary article prose');
+	});
+});
+

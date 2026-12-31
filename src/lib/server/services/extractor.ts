@@ -37,6 +37,9 @@ export function detectLiveBlog(html: string, url: string): boolean {
 }
 
 /** Reference properties whose target (URL) is part of the post's content. */
+// ponytail: a page with fewer listed posts than this is read as an article;
+// a sidebar of recent posts on a page that is not itself marked up could reach it.
+const MIN_LISTING_ENTRIES = 3;
 const REFERENCE_PROPERTIES = ['bookmark-of', 'repost-of', 'in-reply-to', 'like-of'] as const;
 
 /** Extract the text of an mf2 property value (string, {value}, or h-* object). */
@@ -114,7 +117,7 @@ function withoutEmbeds(html: string): string {
  * Returns null when the page has no usable h-entry, so the caller falls back
  * to Defuddle/Readability for non-mf2 sites (e.g. real news outlets).
  */
-function extractFromMicroformats(html: string, url: string): ExtractedContent | null {
+function extractFromMicroformats(html: string, url: string): ExtractedContent | 'listing' | null {
 	let parsed;
 	try {
 		parsed = mf2(withoutEmbeds(html), { baseUrl: url });
@@ -123,7 +126,14 @@ function extractFromMicroformats(html: string, url: string): ExtractedContent | 
 	}
 
 	const entries = parsed.items.filter((item) => item.type?.includes('h-entry'));
-	if (entries.length === 0) return null;
+	if (entries.length === 0) {
+		// No post of its own, but a feed of them: an archive or index page. Its
+		// text changes with every post published, which is not an edit.
+		const isListing = parsed.items.some(
+			(item) => item.type?.includes('h-feed') && (item.children ?? []).filter((child) => child.type?.includes('h-entry')).length >= MIN_LISTING_ENTRIES
+		);
+		return isListing ? 'listing' : null;
+	}
 
 	// Prefer the entry whose own URL matches the page; otherwise take the first.
 	const stripSlash = (u: string) => u.replace(/\/+$/, '');
@@ -219,6 +229,7 @@ async function extractContent(html: string, url: string): Promise<ExtractedConte
 	// Microformats2 first: IndieWeb sites mark the real post content explicitly,
 	// so reading mf2 properties avoids scraping page chrome into short posts.
 	const mf2Result = extractFromMicroformats(html, url);
+	if (mf2Result === 'listing') return null;
 	if (mf2Result) return mf2Result;
 
 	// Try Defuddle next (for non-mf2 sites)
