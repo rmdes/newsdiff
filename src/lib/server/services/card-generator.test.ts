@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { cardSegments } from './card-generator';
 import { generateDiffCard, generateAltText } from './card-generator';
 
 describe('generateDiffCard', () => {
@@ -40,3 +41,22 @@ describe('generateAltText', () => {
 		expect(text).toContain('20 characters removed');
 	});
 });
+
+describe('cardSegments', () => {
+	it('keeps room for the new paragraph when a long one was replaced', () => {
+		const removed = Array.from({ length: 110 }, (_, i) => `old${i}`).join(' ');
+		const added = Array.from({ length: 110 }, (_, i) => `new${i}`).join(' ');
+		const segments = cardSegments(`Intro\n\n<del>${removed}</del>\n\n<ins>${added}</ins>\n\nEnd`);
+		expect(segments.find((s) => s.type === 'del')?.value.startsWith('old0 old1')).toBe(true);
+		expect(segments.find((s) => s.type === 'ins')?.value.startsWith('new0 new1')).toBe(true);
+	});
+
+	it('gives a lone long change the whole card', () => {
+		expect(cardSegments(`<ins>${'n'.repeat(500)}</ins>`)[0].value).toBe('n'.repeat(500));
+	});
+
+	it('returns nothing when the diff has no marks', () => {
+		expect(cardSegments('Just text')).toEqual([]);
+	});
+});
+

@@ -1,5 +1,6 @@
 import { createBot, text, link, Image, type Session, type Text } from "@fedify/botkit";
-import { RedisKvStore, RedisMessageQueue } from "@fedify/redis";
+import { RedisMessageQueue } from "@fedify/redis";
+import { ExpiringKeyCacheStore } from "./key-cache-store";
 import Redis from "ioredis";
 import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";
@@ -109,7 +110,7 @@ function getBot() {
 		pages: {
 			color: "blue",
 		},
-		kv: new RedisKvStore(getRedis()),
+		kv: new ExpiringKeyCacheStore(getRedis()),
 		queue: new RedisMessageQueue(() => getRedis()),
 		behindProxy: true,
 	});

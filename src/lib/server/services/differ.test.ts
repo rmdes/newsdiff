@@ -759,3 +759,22 @@ describe('diff view — replaced, rewritten and stamp-only paragraphs', () => {
 	});
 });
 
+describe('diff view — text without spaces between words', () => {
+	it('marks the changed word of a Japanese sentence, not the whole sentence', () => {
+		const html = computeDiff('前文\n\n首相は火曜日に辞任すると述べた。\n\n後文', '前文\n\n首相は水曜日に辞任すると述べた。\n\n後文').html;
+		expect(html).toContain('首相は');
+		expect(html).toMatch(/<del>火(曜日)?<\/del><ins>水(曜日)?<\/ins>/);
+		expect(html).not.toContain('<del>首相');
+	});
+
+	it('marks the changed word of a Thai sentence', () => {
+		const html = computeDiff('ก\n\nนายกรัฐมนตรีจะลาออกในวันอังคาร\n\nข', 'ก\n\nนายกรัฐมนตรีจะลาออกในวันพุธ\n\nข').html;
+		expect(html).toMatch(/<del>[^<]{1,12}<\/del><ins>[^<]{1,12}<\/ins>/);
+		expect(html).not.toContain('<del>นายก');
+	});
+
+	it('leaves spaced text to the ordinary word diff', () => {
+		expect(computeDiff('The vote is on Tuesday.', 'The vote is on Wednesday.').html).toBe('The vote is on <del>Tuesday</del><ins>Wednesday</ins>.');
+	});
+});
+

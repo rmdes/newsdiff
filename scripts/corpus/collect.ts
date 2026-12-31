@@ -82,7 +82,11 @@ async function main() {
 		report.push(`${name}: ${saved}/${articleUrls.length}`);
 	};
 
-	const queue = [...feeds];
+	// A collection started from a hand-written urls.json (see README, "Collect
+	// chosen pages") has groups that are in no feed list: re-fetch those too.
+	const known = new Set(feeds.map((feed) => feed.name));
+	const handPicked = Object.keys(urls).filter((name) => !known.has(name)).map((name) => ({ name, url: '' }));
+	const queue = isNewCollection ? [...feeds] : [...feeds.filter((feed) => urls[feed.name]), ...handPicked];
 	const worker = async () => {
 		for (let feed = queue.shift(); feed; feed = queue.shift()) await collectOutlet(feed.name, feed.url);
 	};
