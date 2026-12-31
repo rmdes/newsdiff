@@ -206,7 +206,9 @@ export async function processArticle(
 				// furniture re-check sees the same banner on this article's siblings.
 				delay: SYNDICATE_DELAY_MS,
 				attempts: 3,
-				backoff: { type: 'exponential', delay: 5000 }
+				backoff: { type: 'exponential', delay: 5000 },
+				removeOnComplete: 100,
+				removeOnFail: 500
 			});
 		}
 	}
@@ -335,6 +337,10 @@ export function createFeedPollerWorker() {
 
 	worker.on('failed', (job, err) => {
 		console.error(`Feed poll job ${job?.id} failed:`, err.message);
+	});
+	// Includes a failure to schedule the next poll, which is otherwise silent.
+	worker.on('error', (err) => {
+		console.error('Feed poll worker error:', err.message);
 	});
 
 	return worker;

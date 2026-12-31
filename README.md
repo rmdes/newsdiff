@@ -116,7 +116,7 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-344 tests across 14 test files covering all core services:
+345 tests across 15 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
@@ -134,6 +134,7 @@ npm run migrate # Run DB migrations
 | `recheck` | 4 | Off-feed re-check window parsing and catch-up threshold |
 | `furniture` | 16 | Page furniture shared across a feed's articles is not an edit |
 | `time-marks` | 22 | A stamp the page marks with `<time datetime>` is noise only while its moment is unchanged |
+| `startup` | 1 | Every active feed's polling schedule is registered, even when one fails |
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.
 
