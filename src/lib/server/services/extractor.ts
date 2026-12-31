@@ -58,6 +58,49 @@ function referenceUrl(reference: unknown): string {
 	return '';
 }
 
+// A link preview ("unfurl") card a site inserts under a link: the linked
+// page's title, description and image. It sits inside the post's content but
+// is not the author's text, and changes whenever the other site changes.
+// ponytail: recognised by class name, the convention such cards follow; add a
+// name here when a site uses another one.
+const LINK_PREVIEW_CLASSES = new Set(['unfurl', 'unfurl-card', 'link-preview', 'link-preview-card', 'link-card', 'preview-card', 'url-preview', 'og-card', 'embed-card']);
+const PREVIEW_CONTAINERS = new Set(['DIV', 'ASIDE', 'SECTION', 'FIGURE']);
+const MAY_HOLD_EMBEDS = /unfurl|link-preview|link-card|preview-card|url-preview|og-card|embed-card|src=["']data:/i;
+
+/**
+ * A block that carries a preview class as a whole class name and links to one
+ * place only. A link or paragraph with such a class is the author's own text.
+ */
+function isLinkPreview(element: Element): boolean {
+	if (!PREVIEW_CONTAINERS.has(element.tagName)) return false;
+	if (!Array.from(element.classList).some((name) => LINK_PREVIEW_CLASSES.has(name.toLowerCase()))) return false;
+	const targets = new Set(Array.from(element.querySelectorAll('a[href]'), (link) => link.getAttribute('href')));
+	return targets.size === 1;
+}
+
+/**
+ * The page without what the microformats text of a post would wrongly include:
+ * link preview cards, and inline images with no description, which mf2 turns
+ * into their "data:" address. Returned unchanged when there is neither.
+ */
+function withoutEmbeds(html: string): string {
+	if (!html.includes('e-content') || !MAY_HOLD_EMBEDS.test(html)) return html;
+	const dom = new JSDOM(html);
+	try {
+		let changed = false;
+		for (const element of dom.window.document.querySelectorAll('.e-content [class], .e-content img[src^="data:"]')) {
+			const isBareInlineImage = element.tagName === 'IMG' && !element.getAttribute('alt')?.trim();
+			if (isBareInlineImage || isLinkPreview(element)) {
+				element.remove();
+				changed = true;
+			}
+		}
+		return changed ? dom.serialize() : html;
+	} finally {
+		dom.window.close();
+	}
+}
+
 /**
  * Extract content from microformats2 (IndieWeb h-entry) markup.
  *
@@ -74,7 +117,7 @@ function referenceUrl(reference: unknown): string {
 function extractFromMicroformats(html: string, url: string): ExtractedContent | null {
 	let parsed;
 	try {
-		parsed = mf2(html, { baseUrl: url });
+		parsed = mf2(withoutEmbeds(html), { baseUrl: url });
 	} catch {
 		return null;
 	}

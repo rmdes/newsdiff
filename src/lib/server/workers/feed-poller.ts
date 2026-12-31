@@ -44,31 +44,32 @@ async function fetchWithUA(url: string): Promise<Response> {
 /**
  * Fetch one article, store a new version if its content changed, record the
  * diff and queue syndication. Shared by the poller and the WebSub push handler.
+ * Resolves to true when a new version was stored.
  */
 export async function processArticle(
 	articleUrl: string,
 	feed: typeof feeds.$inferSelect,
-	options: { syndicate?: boolean; sameUrlOnly?: boolean } = {}
-) {
+	options: { syndicate?: boolean; sameUrlOnly?: boolean; isReextraction?: boolean } = {}
+): Promise<boolean> {
 	const maySyndicate = options.syndicate ?? true;
 	const response = await fetchWithUA(articleUrl);
-	if (!response.ok) return;
+	if (!response.ok) return false;
 
 	// Limit response size to prevent OOM from huge pages
 	const contentLength = Number(response.headers.get('content-length') || 0);
-	if (contentLength > 10 * 1024 * 1024) return;
+	if (contentLength > 10 * 1024 * 1024) return false;
 	const html = await response.text();
-	if (html.length > 10 * 1024 * 1024) return;
+	if (html.length > 10 * 1024 * 1024) return false;
 
 	// Use the final URL after redirects (e.g., http:// -> https://)
 	const finalUrl = response.url || articleUrl;
 
 	// A re-checked article that now redirects (removed -> homepage, login or
 	// consent page) must not turn the redirect target into a tracked article.
-	if (options.sameUrlOnly && finalUrl !== articleUrl) return;
+	if (options.sameUrlOnly && finalUrl !== articleUrl) return false;
 
 	const extracted = await extractArticle(html, finalUrl);
-	if (!extracted) return;
+	if (!extracted) return false;
 
 	const contentHash = computeHash(extracted.content);
 
@@ -104,16 +105,18 @@ export async function processArticle(
 		.where(eq(articles.id, article.id));
 
 	if (latestVersion && latestVersion.contentHash === contentHash) {
-		return; // No change
+		return false; // No change
 	}
 
 	// Live blogs change constantly by design — snapshot at most every 30 min.
+	// A re-extraction is not the page changing, so it does not wait.
 	if (
+		!options.isReextraction &&
 		extracted.isLiveBlog &&
 		latestVersion &&
 		Date.now() - latestVersion.createdAt.getTime() < LIVE_BLOG_SNAPSHOT_MS
 	) {
-		return;
+		return false;
 	}
 
 	const versionNumber = latestVersion ? latestVersion.versionNumber + 1 : 1;
@@ -135,10 +138,10 @@ export async function processArticle(
 
 	// Lost a race: another concurrent poll of the same URL already inserted this
 	// version number. It will (or already did) record the diff, so bail.
-	if (!newVersion) return;
+	if (!newVersion) return false;
 
 	// Archive this version on the Wayback Machine (fire-and-forget, requires credentials)
-	if (isArchiveEnabled()) {
+	if (isArchiveEnabled() && !options.isReextraction) {
 		archiveUrl(finalUrl).then(async (archived) => {
 			if (archived) {
 				await db.update(versions).set({ archiveUrl: archived }).where(eq(versions.id, newVersion.id));
@@ -175,7 +178,9 @@ export async function processArticle(
 			console.warn(`Repeat lookup failed for ${finalUrl}: ${err.message || err}`);
 			return false;
 		});
-		const isBoring = change.isBoring || isRepeat;
+		// After a change to the extractor (scripts/reextract.ts) the difference
+		// comes from how the page is read, not from the newsroom: recorded, hidden.
+		const isBoring = change.isBoring || isRepeat || options.isReextraction === true;
 
 		const [newDiff] = await db
 			.insert(diffs)
@@ -212,6 +217,7 @@ export async function processArticle(
 			});
 		}
 	}
+	return true;
 }
 
 /**
