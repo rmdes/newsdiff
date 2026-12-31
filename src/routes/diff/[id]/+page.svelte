@@ -3,7 +3,7 @@
 
 	let { data } = $props();
 	// Derived: Previous/Next reuse this component with new data.
-	const { diff, diffView, prevDiffId, nextDiffId, apPostUri, bskyPostUrl } = $derived(data);
+	const { diff, titleView, contentView, prevDiffId, nextDiffId, apPostUri, bskyPostUrl } = $derived(data);
 
 	let isMobile = $state(false);
 	let shareMenuOpen = $state(false);
@@ -157,8 +157,15 @@
 
 	<section class="diff-section">
 		<h2>Changes</h2>
-		{#if !/<(ins|del)>/.test(diffView)}<p class="no-marks">No visible text changes between these two versions (timestamps or spacing only).</p>{/if}
-		<div class="diff-body">{@html diffView}</div>
+		{#if titleView}
+			<h3 class="part-label">Headline</h3>
+			<div class="diff-body diff-title">{@html titleView}</div>
+			<h3 class="part-label">Text</h3>
+		{/if}
+		{#if diff.oldVersion.contentText !== diff.newVersion.contentText && !/<(ins|del)>/.test(contentView)}
+			<p class="no-marks">No visible changes in the text (timestamps or spacing only).</p>
+		{/if}
+		<div class="diff-body diff-content">{@html contentView}</div>
 	</section>
 
 	<nav class="diff-nav">
@@ -216,7 +223,9 @@
 	.diff-section { margin-bottom: 2rem; }
 	.diff-section h2 { font-size: 1rem; color: var(--color-muted); margin-bottom: 0.5rem; border-bottom: 1px solid var(--color-border); padding-bottom: 0.25rem; }
 	.diff-body { line-height: 1.8; word-wrap: break-word; white-space: pre-line; }
-	.diff-body :global(.diff-fold) { margin: 0.5rem 0; color: var(--color-text-muted, #666); }
+	.part-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-text-muted, #666); margin: 1.25rem 0 0.35rem; font-weight: 600; }
+	.diff-title { font-size: 1.15rem; font-weight: 600; line-height: 1.5; }
+	.diff-body :global(.diff-fold) { margin: 1.8em 0; color: var(--color-text-muted, #666); }
 	.diff-body :global(.diff-fold summary) { cursor: pointer; font-size: 0.85rem; padding: 0.25rem 0.6rem; border: 1px dashed var(--color-border); border-radius: 0.25rem; width: fit-content; }
 	.diff-body :global(.diff-fold[open] summary) { margin-bottom: 0.5rem; }
 	.no-marks { color: var(--color-text-muted, #666); font-style: italic; }

@@ -14,6 +14,20 @@ export interface DiffOptions {
 }
 
 type DiffBlock = { same: string[] } | { html: string };
+
+// An empty paragraph (empty text, leading blank lines) is nothing to mark either.
+const isLoneTimer = (paragraph: string): boolean => paragraph.trim() === '' || LONE_TIMER.test(paragraph.trim());
+const MIN_SHARED_WORDS = 0.5;
+const wordsOf = (text: string): ReadonlySet<string> => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+
+/** True when two paragraphs share at least half their words: an edit of one another, not a replacement. */
+function isRewriteOf(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+	if (left.size === 0 || right.size === 0) return false;
+	let shared = 0;
+	for (const word of left) if (right.has(word)) shared++;
+	return (2 * shared) / (left.size + right.size) >= MIN_SHARED_WORDS;
+}
+
 const PARAGRAPH_BREAK = /\n{2,}/;
 const WORD_DIFF_TIMEOUT_MS = 1500;
 
@@ -36,6 +50,7 @@ function diffBlocks(oldText: string, newText: string, ticking: boolean): { block
 	const newParagraphs = newText.split(PARAGRAPH_BREAK);
 	const parts = diffArrays(oldParagraphs.map(keyOf), newParagraphs.map(keyOf));
 	const blocks: DiffBlock[] = [];
+	const deadline = Date.now() + WORD_DIFF_TIMEOUT_MS;
 	let charsAdded = 0;
 	let charsRemoved = 0;
 	let oldAt = 0;
@@ -55,31 +70,50 @@ function diffBlocks(oldText: string, newText: string, ticking: boolean): { block
 		const removedCount = part.removed ? part.count : 0;
 		const addedCount = part.added ? part.count : part.removed && next?.added ? next.count : 0;
 		if (part.removed && next?.added) i++;
-		const removed = take(oldParagraphs, oldAt, removedCount).join('\n\n');
-		const added = take(newParagraphs, newAt, addedCount).join('\n\n');
+		const removed = take(oldParagraphs, oldAt, removedCount);
+		const added = take(newParagraphs, newAt, addedCount);
 		oldAt += removedCount;
 		newAt += addedCount;
-		// A hunk too large to word-diff in time is shown as replaced wholesale.
-		const words = diffWords(removed, added, { timeout: WORD_DIFF_TIMEOUT_MS }) ?? [
-			{ value: removed, removed: true, added: false },
-			{ value: added, removed: false, added: true }
-		];
-		const html = words
-			.filter((word) => word.value !== '')
-			.map((word) => {
-				const escaped = escapeHtml(word.value);
-				if (word.added) {
-					charsAdded += word.value.length;
-					return `<ins>${escaped}</ins>`;
-				}
-				if (word.removed) {
-					charsRemoved += word.value.length;
-					return `<del>${escaped}</del>`;
-				}
-				return escaped;
-			})
-			.join('');
-		blocks.push({ html });
+
+		const mark = (tag: 'ins' | 'del', text: string) => {
+			if (tag === 'ins') charsAdded += text.length;
+			else charsRemoved += text.length;
+			return `<${tag}>${escapeHtml(text)}</${tag}>`;
+		};
+		// Once the time for the whole diff is spent, a pair is shown as replaced wholesale.
+		const wordDiff = (before: string, after: string) =>
+			((deadline > Date.now() ? diffWords(before, after, { timeout: deadline - Date.now() }) : undefined) ?? [
+				{ value: before, removed: true, added: false },
+				{ value: after, removed: false, added: true }
+			])
+				.filter((word) => word.value !== '')
+				.map((word) => (word.added ? mark('ins', word.value) : word.removed ? mark('del', word.value) : escapeHtml(word.value)))
+				.join('');
+		// A paragraph that is nothing but a ticking timer ("42m ago", "Updated 3m
+		// ago") is never a change by itself: a removed one is dropped, a new one
+		// is shown unmarked. Anything less certain ("9.58", "100 m") is marked.
+		const insert = (paragraph: string) => (isLoneTimer(paragraph) ? escapeHtml(paragraph) : mark('ins', paragraph));
+		const addedWords = added.map(wordsOf);
+
+		// Within the hunk, a rewritten paragraph is word-diffed against its
+		// rewrite; unrelated paragraphs are shown as removed and added whole, not
+		// woven into a sentence nobody wrote.
+		const pieces: string[] = [];
+		let at = 0;
+		for (const paragraph of removed) {
+			if (isLoneTimer(paragraph)) continue;
+			const words = wordsOf(paragraph);
+			const match = addedWords.findIndex((candidate, k) => k >= at && isRewriteOf(words, candidate));
+			if (match < 0) {
+				pieces.push(mark('del', paragraph));
+				continue;
+			}
+			for (; at < match; at++) pieces.push(insert(added[at]));
+			pieces.push(wordDiff(paragraph, added[at++]));
+		}
+		for (; at < added.length; at++) pieces.push(insert(added[at]));
+		const html = pieces.filter(Boolean).join('\n\n');
+		if (html) blocks.push({ html });
 	}
 	return { blocks, charsAdded, charsRemoved };
 }
@@ -118,7 +152,10 @@ export function renderDiffView(oldText: string, newText: string, options: DiffOp
 				.filter(Boolean)
 				.join('\n\n');
 		})
-		.join('\n\n');
+		.join('\n\n')
+		// The fold is a block of its own: blank lines around it would double the gap.
+		.replace(/\n\n(?=<details)/g, '')
+		.replace(/(<\/details>)\n\n/g, '$1');
 }
 
 /**
@@ -214,6 +251,9 @@ const LIVE_COUNTER = /^\d[\d.,]{0,15} ?[km]? ?shares?$/i;
 // The newest entry of a live blog is stamped "now", its header "LIVE Updated now".
 // Only these whole lines, as written: "now 45m" or "From now on" is text.
 const LIVE_NOW = /^(?:(?:LIVE )?Updated )?now$/;
+// A pinned entry: "From 47m ago". The whole line, and only with its "ago".
+const LONE_TIMER = new RegExp(`^(?:(?:(?:LIVE )?Updated )?(?:${AGO_FAST.source})|(?:(?:LIVE )?Updated )?now)$`, 'i');
+const LIVE_PINNED = new RegExp(`^From (?:${AGO.source})$`, 'i');
 
 const flagging = (src: string) => new RegExp(src, 'gi');
 const ISO_STAMP = flagging(ISO_STAMP_SRC);
@@ -227,7 +267,7 @@ const MAX_STAMP_LENGTH = 120;
 function isStampSegment(segment: string, ticking: boolean): boolean {
 	const text = segment.trim();
 	if (!text || text.length > MAX_STAMP_LENGTH) return false;
-	if (COUNTER.test(text) || (ticking && (LIVE_COUNTER.test(text) || LIVE_NOW.test(text)))) return true;
+	if (COUNTER.test(text) || (ticking && (LIVE_COUNTER.test(text) || LIVE_NOW.test(text) || LIVE_PINNED.test(text)))) return true;
 
 	const seen = { dated: false, clock: false, yearless: false, label: false, ago: false, tick: false };
 	const drop = (key: keyof typeof seen) => () => ((seen[key] = true), ' ');
