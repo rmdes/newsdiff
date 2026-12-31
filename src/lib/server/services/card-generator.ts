@@ -36,7 +36,14 @@ function loadFont(): { data: Buffer; name: string; weight: 400; style: 'normal' 
  * Parse diff HTML (<ins>, <del>, plain text) into Satori-compatible elements.
  * Extracts a window of text around the first change for the card.
  */
-function parseDiffToElements(diffHtml: string, maxLength: number = 600): any[] {
+// A removed passage may not take the whole card when something replaced it:
+// there would be no room left for the new text.
+const CARD_SEGMENT_MAX = 240;
+
+type CardSegment = { type: 'text' | 'ins' | 'del'; value: string };
+
+/** The part of a diff shown on the card: brief context, then the changes from the first one on. */
+export function cardSegments(diffHtml: string, maxLength: number = 600): CardSegment[] {
 	const html = diffHtml
 		.replace(/<div class="diff-(?:title|content)">/g, '')
 		.replace(/<\/div>/g, '')
@@ -61,7 +68,7 @@ function parseDiffToElements(diffHtml: string, maxLength: number = 600): any[] {
 	}
 
 	const firstChangeIdx = segments.findIndex(s => s.type !== 'text');
-	if (firstChangeIdx === -1) return [{ type: 'span', props: { children: '(no visible changes)' } }];
+	if (firstChangeIdx === -1) return [];
 
 	// Show brief context (max 80 chars) before the change, then prioritize the diff content
 	const contextMax = 80;
@@ -80,14 +87,22 @@ function parseDiffToElements(diffHtml: string, maxLength: number = 600): any[] {
 
 	// Fill the rest with change segments and their surrounding text
 	for (let i = firstChangeIdx; i < segments.length && totalLen < maxLength; i++) {
-		const remaining = maxLength - totalLen;
 		const seg = { ...segments[i] };
+		const hasReplacement = seg.type === 'del' && segments.slice(i + 1).some((later) => later.type === 'ins');
+		const remaining = hasReplacement ? Math.min(maxLength - totalLen, CARD_SEGMENT_MAX) : maxLength - totalLen;
 		if (seg.value.length > remaining) {
 			seg.value = seg.value.slice(0, remaining) + '...';
 		}
 		windowSegments.push(seg);
 		totalLen += seg.value.length;
 	}
+
+	return windowSegments;
+}
+
+function parseDiffToElements(diffHtml: string, maxLength: number = 600): any[] {
+	const windowSegments = cardSegments(diffHtml, maxLength);
+	if (windowSegments.length === 0) return [{ type: 'span', props: { children: '(no visible changes)' } }];
 
 	return windowSegments.map((seg) => {
 		if (seg.type === 'ins') {

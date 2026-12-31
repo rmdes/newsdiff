@@ -24,7 +24,7 @@
 {:else}
 	<div class="feed-list">
 		{#each data.feeds as feed}
-			<div class="feed-card" class:errored={feed.consecutiveErrors > 0} class:disabled={!feed.isActive}>
+			<div class="feed-card" class:errored={feed.consecutiveErrors > 0 || feed.isStalled} class:disabled={!feed.isActive}>
 				<div class="feed-header">
 					<div class="feed-info">
 						<strong>{feed.name}</strong>
@@ -80,6 +80,12 @@
 					“Headline” = each tracked page’s own article/post title, not your site name.
 				</p>
 
+				{#if feed.isStalled}
+					<div class="feed-error">
+						<span class="error-badge">Not being polled</span>
+						<span class="error-msg">Due every {feed.checkInterval} minutes, but nothing has run since the last success above. It is rescheduled automatically; if this stays, restart the app.</span>
+					</div>
+				{/if}
 				{#if feed.lastError}
 					<div class="feed-error">
 						<span class="error-badge">

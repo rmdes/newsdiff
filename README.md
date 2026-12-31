@@ -116,11 +116,11 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-345 tests across 15 test files covering all core services:
+354 tests across 15 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
-| `differ` | 198 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
+| `differ` | 201 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
 | `extractor` | 28 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
 | `websub` | 21 | Subscription params, push signature verification, lease renewal |
 | `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
@@ -130,11 +130,11 @@ npm run migrate # Run DB migrations
 | `schema` | 5 | Database schema validation |
 | `thread` | 6 | Reply/root selection for social threads |
 | `rate-limit` | 6 | Allow/block/reset/key isolation |
-| `card-generator` | 3 | Diff card image generation, alt text |
+| `card-generator` | 6 | Diff card image generation, alt text, room for both sides of a replaced paragraph |
 | `recheck` | 4 | Off-feed re-check window parsing and catch-up threshold |
 | `furniture` | 16 | Page furniture shared across a feed's articles is not an edit |
 | `time-marks` | 22 | A stamp the page marks with `<time datetime>` is noise only while its moment is unchanged |
-| `startup` | 1 | Every active feed's polling schedule is registered, even when one fails |
+| `startup` | 4 | Every active feed's polling schedule is registered, even when one fails; a feed that stopped being polled is flagged |
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.
 

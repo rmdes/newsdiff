@@ -18,7 +18,16 @@ type DiffBlock = { same: string[] } | { html: string };
 // An empty paragraph (empty text, leading blank lines) is nothing to mark either.
 const isLoneTimer = (paragraph: string): boolean => paragraph.trim() === '' || LONE_TIMER.test(paragraph.trim());
 const MIN_SHARED_WORDS = 0.5;
-const wordsOf = (text: string): ReadonlySet<string> => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+// Chinese, Japanese, Thai, Lao, Khmer and Burmese put no spaces between
+// words: a sentence is one "word" unless a segmenter finds the boundaries.
+const UNSPACED_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const WORD_SEGMENTER = new Intl.Segmenter(undefined, { granularity: 'word' });
+
+function wordsOf(text: string): ReadonlySet<string> {
+	const lower = text.toLowerCase();
+	if (!UNSPACED_SCRIPT.test(lower)) return new Set(lower.match(/[\p{L}\p{N}]+/gu) ?? []);
+	return new Set(Array.from(WORD_SEGMENTER.segment(lower)).filter((part) => part.isWordLike).map((part) => part.segment));
+}
 
 /** True when two paragraphs share at least half their words: an edit of one another, not a replacement. */
 function isRewriteOf(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
@@ -82,7 +91,12 @@ function diffBlocks(oldText: string, newText: string, ticking: boolean): { block
 		};
 		// Once the time for the whole diff is spent, a pair is shown as replaced wholesale.
 		const wordDiff = (before: string, after: string) =>
-			((deadline > Date.now() ? diffWords(before, after, { timeout: deadline - Date.now() }) : undefined) ?? [
+			((deadline > Date.now()
+				? diffWords(before, after, {
+						timeout: deadline - Date.now(),
+						...(UNSPACED_SCRIPT.test(before + after) ? { intlSegmenter: WORD_SEGMENTER } : {})
+					})
+				: undefined) ?? [
 				{ value: before, removed: true, added: false },
 				{ value: after, removed: false, added: true }
 			])

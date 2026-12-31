@@ -249,7 +249,33 @@ To turn a finding into a regression test, copy the old and new lines into
 `differ.test.ts` or `furniture.test.ts` as an `evaluateChange` / `isBoring`
 case. Unit tests carry the rule; the corpus finds the cases.
 
-### 7. Add or fix an outlet
+### 7. Collect chosen pages (live blogs, one story, one outlet)
+
+Feeds rarely carry live blogs, and never the ones you want. A collection can
+also start from pages you pick:
+
+```bash
+mkdir -p "$CORPUS_DIR/live-2027-03-01"
+cat > "$CORPUS_DIR/live-2027-03-01/urls.json" <<'JSON'
+{
+	"guardian_live": ["https://www.theguardian.com/world/live/..."],
+	"bbc_live": ["https://www.bbc.com/news/live/..."]
+}
+JSON
+npm run corpus:collect -- live-2027-03-01      # every run adds a round
+```
+
+- A group name is a folder name: lowercase letters, digits, underscore. It need
+  not be in `feeds.json`.
+- Find running live blogs on the outlets' front pages (`/live/`, `/liveblog/`,
+  `direct-`, `diretta`). Pick them while they are running: a closed one no
+  longer changes.
+- Leave 30 to 60 minutes between rounds, and collect one last round after the
+  blogs close: closing rewrites the headline and the summary.
+- Al Jazeera and Le Monde load their entries with JavaScript; the extractor
+  gets almost nothing from them.
+
+### 8. Add or fix an outlet
 
 Edit `feeds.json`:
 

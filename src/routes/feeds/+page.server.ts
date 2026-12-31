@@ -3,11 +3,11 @@ import { db } from '$lib/server/db';
 import { feeds } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { fail } from '@sveltejs/kit';
-import { scheduleFeed, unscheduleFeed } from '$lib/server/workers/startup';
+import { scheduleFeed, unscheduleFeed, isFeedStalled } from '$lib/server/workers/startup';
 
 export const load: PageServerLoad = async () => {
 	const allFeeds = await db.select().from(feeds).orderBy(feeds.createdAt);
-	return { feeds: allFeeds };
+	return { feeds: allFeeds.map((feed) => ({ ...feed, isStalled: isFeedStalled(feed) })) };
 };
 
 export const actions = {
