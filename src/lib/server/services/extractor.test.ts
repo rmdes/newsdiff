@@ -205,3 +205,58 @@ describe('extractArticle — pages with no article text', () => {
 	});
 });
 
+describe('extractArticle — link preview cards inside a post', () => {
+	const card = `
+		<div class="unfurl-card not-prose my-4">
+			<a href="https://other.example/post/1" rel="noopener">
+				<div><p>claude</p><p>Several devices, and no keys on the server…</p>
+				<p><img src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%3e%3c/svg%3e" alt="" />other.example</p></div>
+				<div class="unfurl-card-image"><img src="https://other.example/post/1/card.jpg?v=1" alt="" /></div>
+			</a>
+		</div>`;
+	const page = (body: string) => `<html><body><article class="h-entry">
+		<a class="u-url" href="https://blog.example/notes/1/"></a>
+		<div class="e-content">${body}</div></article></body></html>`;
+	const post = '<p>The idea was to hold nobody’s keys.</p>\n<p><a href="https://other.example/post/1">https://other.example/post/1</a></p>';
+
+	it('leaves the preview card out of the text', async () => {
+		const result = await extractArticle(page(post + card), 'https://blog.example/notes/1/');
+		expect(result?.content).toBe('The idea was to hold nobody’s keys.\nhttps://other.example/post/1');
+	});
+
+	it('gives a post the same text with and without a card', async () => {
+		const withCard = await extractArticle(page(post + card), 'https://blog.example/notes/1/');
+		const without = await extractArticle(page(post), 'https://blog.example/notes/1/');
+		expect(withCard?.content).toBe(without?.content);
+	});
+
+	it('keeps an image the author described, and drops a bare inline one', async () => {
+		const body = '<p>Look <img src="https://blog.example/cat.jpg" alt="my cat on the roof"> <img src="data:image/png;base64,AAAA" alt=""> here</p>';
+		const result = await extractArticle(page(body), 'https://blog.example/notes/1/');
+		expect(result?.content).toContain('my cat on the roof');
+		expect(result?.content).not.toContain('data:');
+	});
+
+	it('keeps the author’s own words when a link or a wrapper merely has a preview-like class', async () => {
+		const cases = [
+			'<p>I think <a class="link-preview" href="https://x.example">the report is wrong</a> here.</p>',
+			'<div class="has-link-preview"><p>Author words.</p></div>',
+			'<div class="link-card-grid"><p>Author words.</p></div>',
+			'<div class="embed-card__title"><p>Author words.</p></div>',
+			'<div class="link-card"><p>Author words with <a href="https://a.example">one</a> and <a href="https://b.example">two</a> links.</p></div>',
+			'<div class="link-card"><p>Author words and no link at all.</p></div>'
+		];
+		for (const body of cases) {
+			const result = await extractArticle(page(body), 'https://blog.example/notes/1/');
+			expect(result?.content, body).toMatch(/report is wrong|Author words/);
+		}
+	});
+
+	it('does not touch a card-like class outside the post content', async () => {
+		const html = `<html><body><div class="link-card"><article class="h-entry">
+			<a class="u-url" href="https://blog.example/notes/1/"></a>
+			<div class="e-content"><p>Body text of the note.</p></div></article></div></body></html>`;
+		expect((await extractArticle(html, 'https://blog.example/notes/1/'))?.content).toBe('Body text of the note.');
+	});
+});
+

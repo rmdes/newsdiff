@@ -97,6 +97,7 @@ The ActivityPub bot server runs on port 8001. An nginx reverse proxy routes Acti
 Run inside the app container (or the project directory) with `node --import tsx/esm scripts/<name>.ts`:
 
 - `recompute-boring.ts` — re-evaluates the "boring" flag of stored diffs with the current noise filter. Dry run by default; add `--apply` to write, `--from-id=N` to start at a diff id. It never posts anything.
+- `reextract.ts` — after a change to the extractor, re-reads the articles a feed still watches and records text that now reads differently as a hidden diff, so it is neither shown as an edit nor posted. Pause the feed first (`--feed=N`, dry run by default, `--apply` to write).
 - `delete-all-posts.ts` — deletes all bot posts, diffs and queued syndication jobs.
 
 ### Admin access
@@ -116,12 +117,12 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-354 tests across 15 test files covering all core services:
+359 tests across 15 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
 | `differ` | 201 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
-| `extractor` | 28 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
+| `extractor` | 33 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
 | `websub` | 21 | Subscription params, push signature verification, lease renewal |
 | `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
 | `feed-parser` | 10 | RSS, Atom, JSON Feed parsing, hub discovery (WebSub) |
