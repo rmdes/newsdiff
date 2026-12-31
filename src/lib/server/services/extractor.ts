@@ -39,6 +39,31 @@ export function detectLiveBlog(html: string, url: string): boolean {
 /** Reference properties whose target (URL) is part of the post's content. */
 const REFERENCE_PROPERTIES = ['bookmark-of', 'repost-of', 'in-reply-to', 'like-of'] as const;
 
+const MIN_LISTING_ENTRIES = 3;
+const POST_IN_FEED = '.h-feed .h-entry, .hfeed .hentry';
+
+/**
+ * True when the posts a feed lists are the page: together most of its text,
+ * and none of them most of theirs. An article with related posts beside it, or
+ * a post with comments under it (old WordPress themes wrap every page in
+ * "hfeed"), fails one of the two and stays an article.
+ */
+function isMostlyListedPosts(html: string): boolean {
+	const dom = new JSDOM(html);
+	try {
+		const body = dom.window.document.body;
+		for (const element of body.querySelectorAll('script, style, noscript, template')) element.remove();
+		const length = (element: Element) => (element.textContent ?? '').replace(/\s+/g, ' ').trim().length;
+		const posts = Array.from<Element>(body.querySelectorAll(POST_IN_FEED))
+			.filter((post) => !post.parentElement?.closest('.h-entry, .hentry'))
+			.map(length);
+		const listed = posts.reduce((sum, size) => sum + size, 0);
+		return listed > length(body) / 2 && Math.max(0, ...posts) < listed / 2;
+	} finally {
+		dom.window.close();
+	}
+}
+
 /** Extract the text of an mf2 property value (string, {value}, or h-* object). */
 function propertyText(value: unknown): string {
 	if (typeof value === 'string') return value;
@@ -114,7 +139,7 @@ function withoutEmbeds(html: string): string {
  * Returns null when the page has no usable h-entry, so the caller falls back
  * to Defuddle/Readability for non-mf2 sites (e.g. real news outlets).
  */
-function extractFromMicroformats(html: string, url: string): ExtractedContent | null {
+function extractFromMicroformats(html: string, url: string): ExtractedContent | 'listing' | null {
 	let parsed;
 	try {
 		parsed = mf2(withoutEmbeds(html), { baseUrl: url });
@@ -123,7 +148,18 @@ function extractFromMicroformats(html: string, url: string): ExtractedContent | 
 	}
 
 	const entries = parsed.items.filter((item) => item.type?.includes('h-entry'));
-	if (entries.length === 0) return null;
+	if (entries.length === 0) {
+		// No post of its own, but a feed of them: an archive or index page. Its
+		// text changes with every post published, which is not an edit.
+		const samePage = (value: unknown) => typeof value === 'string' && value.replace(/\/+$/, '') === url.replace(/\/+$/, '');
+		const mayBeListing = parsed.items.some((item) => {
+			if (!item.type?.includes('h-feed')) return false;
+			const listed = (item.children ?? []).filter((child) => child.type?.includes('h-entry'));
+			// A feed that holds this very page as one of its posts is a post page.
+			return listed.length >= MIN_LISTING_ENTRIES && !listed.some((child) => (child.properties.url as unknown[] | undefined)?.some(samePage));
+		});
+		return mayBeListing && isMostlyListedPosts(html) ? 'listing' : null;
+	}
 
 	// Prefer the entry whose own URL matches the page; otherwise take the first.
 	const stripSlash = (u: string) => u.replace(/\/+$/, '');
@@ -219,6 +255,7 @@ async function extractContent(html: string, url: string): Promise<ExtractedConte
 	// Microformats2 first: IndieWeb sites mark the real post content explicitly,
 	// so reading mf2 properties avoids scraping page chrome into short posts.
 	const mf2Result = extractFromMicroformats(html, url);
+	if (mf2Result === 'listing') return null;
 	if (mf2Result) return mf2Result;
 
 	// Try Defuddle next (for non-mf2 sites)
