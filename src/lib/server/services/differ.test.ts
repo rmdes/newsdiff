@@ -651,7 +651,7 @@ describe('computeDiff — what stays marked, and cost', () => {
 		const started = Date.now();
 		const result = computeDiff(a, b);
 		expect(Date.now() - started).toBeLessThan(4000);
-		expect(result.html.replace(/<del>[\s\S]*?<\/del>/g, '').replace(/<[^>]+>/g, '')).toBe(b);
+		expect(result.html.replace(/<del>[\s\S]*?<\/del>/g, '').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim()).toBe(b);
 	});
 
 	it('handles empty sides', () => {
@@ -697,6 +697,65 @@ describe('evaluateChange — pages that are only a copyright footer', () => {
 		expect(evaluateChange('Cartoon', footer('a'), 'Cartoon', footer('b')).isBoring).toBe(true);
 		expect(evaluateChange('Cartoon', footer('a'), 'Cartoon: new title', footer('b')).isBoring).toBe(false);
 		expect(evaluateChange('T', footer('a'), 'T', 'A real article has replaced the footer here.').isBoring).toBe(false);
+	});
+});
+
+describe('diff view — replaced, rewritten and stamp-only paragraphs', () => {
+	it('shows unrelated paragraphs as removed and added whole, not woven together', () => {
+		const html = computeDiff('Intro\n\nCuban drones leave experts skeptical over threat to US\n\nEnd', 'Intro\n\nCuban president vows never to surrender\n\nEnd').html;
+		expect(html).toContain('<del>Cuban drones leave experts skeptical over threat to US</del>');
+		expect(html).toContain('<ins>Cuban president vows never to surrender</ins>');
+	});
+
+	it('word-diffs a paragraph against its rewrite even when another paragraph was added before it', () => {
+		const html = computeDiff('Intro\n\nThe council voted nine to four on Tuesday.\n\nEnd', 'Intro\n\nA new opening line here.\n\nThe council voted ten to three on Tuesday.\n\nEnd').html;
+		expect(html).toContain('<ins>A new opening line here.</ins>');
+		expect(html).toContain('The council voted <del>nine</del><ins>ten</ins> to <del>four</del><ins>three</ins> on Tuesday.');
+	});
+
+	it('does not mark stamp-only paragraphs that disappeared or appeared on a live blog', () => {
+		const html = computeDiff('Key events\n\n42m ago\n\nGoal\n\n49m ago\n\nKick-off', 'Key events\n\nGoal\n\nKick-off\n\nUpdated 3m ago', { ticking: true });
+		expect(html.html).not.toMatch(/<(ins|del)>/);
+		expect(html.html).toContain('Updated 3m ago');
+		expect(html.charsRemoved).toBe(0);
+	});
+
+	it('marks a removed or added paragraph that could be content, even on a live blog', () => {
+		const gone = computeDiff('Final result\n\n9.58\n\nBolt wins', 'Final result\n\nBolt wins the race', { ticking: true });
+		expect(gone.html).toContain('<del>9.58</del>');
+		for (const line of ['100 m', '9.58', '24/03/2026 18:00', '12 comments', '10 years ago']) {
+			expect(computeDiff('A\n\nZ', `A\n\n${line}\n\nZ`, { ticking: true }).html).toContain(`<ins>${line}</ins>`);
+		}
+	});
+
+	it('shares one time budget across a whole diff', () => {
+		const vocabulary = Array.from({ length: 300 }, (_, i) => `w${i}`);
+		const shuffled = (seed: number) => Array.from({ length: 3000 }, (_, i) => vocabulary[(i * (seed * 2 + 7) + seed * 13) % 300]).join(' ');
+		const a = Array.from({ length: 12 }, (_, i) => shuffled(i)).join('\n\n');
+		const b = Array.from({ length: 12 }, (_, i) => shuffled(i + 40)).join('\n\n');
+		const started = Date.now();
+		const result = computeDiff(a, b);
+		expect(Date.now() - started).toBeLessThan(4000);
+		expect(result.html.replace(/<del>[\s\S]*?<\/del>/g, '').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim()).toBe(b);
+	});
+
+	it('leaves a ticking pinned-entry stamp unmarked on a live blog, but not a date', () => {
+		expect(computeDiff('Summary\n\nFrom 25m ago\n\nText', 'Summary\n\nFrom 32m ago\n\nText', { ticking: true }).html).not.toContain('<ins>');
+		expect(computeDiff('Ban\n\nFrom 1 March 2027 10:00\n\nx', 'Ban\n\nFrom 1 April 2027 10:00\n\nx', { ticking: true }).html).toContain('<ins>');
+		expect(evaluateChange('T', 'Ban\n\nFrom 1 March 2027 10:00\n\nx', 'T', 'Ban\n\nFrom 1 April 2027 10:00\n\nx', { isLiveBlog: true }).isBoring).toBe(false);
+	});
+
+	it('puts no blank lines around a fold', () => {
+		const paragraphs = Array.from({ length: 12 }, (_, i) => `Paragraph ${i}.`);
+		const html = renderDiffView([...paragraphs, 'Old end'].join('\n\n'), [...paragraphs, 'New end'].join('\n\n'));
+		expect(html).toMatch(/^<details/);
+		expect(html).toMatch(/<\/details>Paragraph 11\./);
+	});
+
+	it('still reads as the new text once marks are taken out', () => {
+		const next = 'A\n\nCompletely different second paragraph\n\nC kept the same words here\n\nD';
+		const html = computeDiff('A\n\nThe original second one\n\nC kept the same words there\n\nD', next).html;
+		expect(html.replace(/<del>[\s\S]*?<\/del>/g, '').replace(/<\/?ins>/g, '').replace(/\n{3,}/g, '\n\n').trim()).toBe(next);
 	});
 });
 

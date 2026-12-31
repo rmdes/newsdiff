@@ -60,7 +60,8 @@ export const load: PageServerLoad = async ({ params }) => {
 
 	return {
 		diff,
-		diffView: `${titleView}<div class="diff-content">${contentView}</div>`,
+		titleView: titleView.replace(/^<div class="diff-title">|<\/div>$/g, ''),
+		contentView,
 		prevDiffId: prevDiff?.id ?? null,
 		nextDiffId: nextDiff?.id ?? null,
 		apPostUri: apPost?.postUri ?? null,
