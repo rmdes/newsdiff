@@ -117,7 +117,7 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-368 tests across 16 test files covering all core services:
+370 tests across 16 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
@@ -136,7 +136,7 @@ npm run migrate # Run DB migrations
 | `furniture` | 16 | Page furniture shared across a feed's articles is not an edit |
 | `time-marks` | 22 | A stamp the page marks with `<time datetime>` is noise only while its moment is unchanged |
 | `startup` | 4 | Every active feed's polling schedule is registered, even when one fails; a feed that stopped being polled is flagged |
-| `sitemap` | 9 | Sitemap and sitemap index parsing, page dates, grouping pages by the shape of their address |
+| `sitemap` | 11 | Sitemap and sitemap index parsing, page dates, grouping pages by the shape of their address |
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.
 
@@ -167,7 +167,7 @@ To detect edits on articles published before NewsDiff was set up, import a sitem
 
 1. Go to `/feeds` → "Import from sitemap"
 2. Enter your sitemap URL (e.g., `https://example.com/sitemap.xml`; a sitemap index and `.xml.gz` files work too) and select the feed to associate articles with
-3. Optionally give a date: only pages dated on or after it are kept. The date is the one the sitemap gives (`lastmod`), else a date in the address (`/2026/08/15/`)
+3. Optionally give a date: only pages dated on or after it are kept. The date is the one in the address (`/2026/08/15/`), else the one the sitemap gives (`lastmod`)
 4. Click "Read sitemap". Nothing is imported yet: the pages are listed by kind, grouped by the shape of their address (`/notes/N/N/N/*`, `/blog/page/*`, `/*`), with counts and examples
 5. Tick the kinds that are articles and click "Import"
 

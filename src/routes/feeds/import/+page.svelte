@@ -44,7 +44,7 @@
 		<div class="field">
 			<label for="since">Only pages dated on or after (optional)</label>
 			<input type="date" id="since" name="since" value={form?.values?.since ?? ''} />
-			<p class="hint">The date is the one the sitemap gives, else a date in the address (/2026/08/15/). With a date set, pages with no date are left out.</p>
+			<p class="hint">The date is the one in the address (/2026/08/15/), else the one the sitemap gives. With a date set, pages with no date are left out.</p>
 		</div>
 
 		<button type="submit" class="btn-import">Read sitemap</button>
@@ -54,7 +54,7 @@
 		<section class="status">
 			<h2>{form.total} pages in the sitemap</h2>
 			{#if form.unreadSitemaps}
-				<p class="notice error">This sitemap index points to more sitemaps than are read at once: {form.unreadSitemaps} were not read. Give one of them as the sitemap URL to import from it.</p>
+				<p class="notice error">{form.unreadSitemaps} of the sitemaps this index points to were not read (at most 50 are read at once, and a sitemap that fails is left out). Give one of them as the sitemap URL to import from it.</p>
 			{/if}
 			{#if groups.length === 0}
 				<p class="hint">No page matches the date.</p>
@@ -77,7 +77,7 @@
 							</li>
 						{/each}
 					</ul>
-					<button type="submit" class="btn-import" disabled={data.status.running || chosenCount === 0}>
+					<button type="submit" class="btn-import" disabled={data.status.running}>
 						{data.status.running ? 'Import running...' : `Import ${chosenCount} pages`}
 					</button>
 				</form>

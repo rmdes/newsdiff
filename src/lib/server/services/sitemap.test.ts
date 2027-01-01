@@ -13,6 +13,10 @@ describe('parseSitemap', () => {
 		});
 	});
 
+	it('reads an address wrapped in CDATA', () => {
+		expect(parseSitemap('<urlset><url><loc><![CDATA[ https://a.example/x?a=1&b=2 ]]></loc></url></urlset>').pages).toEqual([{ url: 'https://a.example/x?a=1&b=2' }]);
+	});
+
 	it('reads a sitemap index as sitemaps, not as pages', () => {
 		const xml = `<sitemapindex><sitemap><loc>https://a.example/s1.xml</loc><lastmod>2026-12-01</lastmod></sitemap></sitemapindex>`;
 		expect(parseSitemap(xml)).toEqual({ pages: [], sitemaps: ['https://a.example/s1.xml'] });
@@ -20,11 +24,16 @@ describe('parseSitemap', () => {
 });
 
 describe('pageDate', () => {
-	it('prefers the date the sitemap gives', () => {
-		expect(pageDate({ url: 'https://a.example/2020/01/02/x', lastmod: '2026-11-30T10:00:00Z' }, NOW)?.toISOString()).toBe('2026-11-30T10:00:00.000Z');
+	it('reads the date the sitemap gives', () => {
+		expect(pageDate({ url: 'https://a.example/story/x', lastmod: '2026-11-30T10:00:00+01:00' }, NOW)?.toISOString()).toBe('2026-11-30T09:00:00.000Z');
+		expect(pageDate({ url: 'https://a.example/story/x', lastmod: '2026-12-31' }, new Date('2026-12-30T23:30:00Z'))?.toISOString()).toBe('2026-12-31T00:00:00.000Z');
 	});
 
-	it('falls back to a date in the address', () => {
+	it('trusts a date in the address over the sitemap, which may give the time of the last build', () => {
+		expect(pageDate({ url: 'https://a.example/2019/01/02/x', lastmod: '2026-12-31T10:00:00Z' }, NOW)?.toISOString()).toBe('2019-01-02T00:00:00.000Z');
+	});
+
+	it('reads a date in the address', () => {
 		expect(pageDate({ url: 'https://a.example/notes/2026/08/15/abc/' }, NOW)?.toISOString()).toBe('2026-08-15T00:00:00.000Z');
 		expect(pageDate({ url: 'https://a.example/2026/08/a-story.html' }, NOW)?.toISOString()).toBe('2026-08-01T00:00:00.000Z');
 	});

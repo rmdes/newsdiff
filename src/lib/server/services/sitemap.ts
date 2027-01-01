@@ -30,7 +30,7 @@ const unescapeXml = (text: string) =>
 export function parseSitemap(xml: string): { pages: SitemapPage[]; sitemaps: string[] } {
 	const entries = (tag: string) =>
 		Array.from(xml.matchAll(new RegExp(`<${tag}[\\s>][\\s\\S]*?</${tag}>`, 'gi')), ([entry]) => ({
-			url: unescapeXml(/<loc>\s*([\s\S]*?)\s*<\/loc>/i.exec(entry)?.[1] ?? ''),
+			url: unescapeXml((/<loc>\s*([\s\S]*?)\s*<\/loc>/i.exec(entry)?.[1] ?? '').replace(/^<!\[CDATA\[\s*|\s*\]\]>$/g, '')),
 			lastmod: /<lastmod>\s*([\s\S]*?)\s*<\/lastmod>/i.exec(entry)?.[1]
 		})).filter((entry) => /^https?:\/\//.test(entry.url));
 
@@ -40,16 +40,21 @@ export function parseSitemap(xml: string): { pages: SitemapPage[]; sitemaps: str
 	};
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
- * When a page was last changed or published, as far as the sitemap tells:
- * its own date, else a /YYYY/MM/ or /YYYY/MM/DD/ date in the address.
+ * When a page was published, as far as the sitemap tells: a /YYYY/MM/ or
+ * /YYYY/MM/DD/ date in the address, else the sitemap's own date. The address
+ * comes first because many sites stamp every page with the time of the last
+ * build, which would make a ten-year-old article look new.
  */
 export function pageDate(page: SitemapPage, now: Date = new Date()): Date | null {
 	const inAddress = /\/((?:19|20)\d{2})\/(\d{2})(?:\/(\d{2}))?(?=\/)/.exec(page.url);
-	const text = page.lastmod ?? (inAddress ? `${inAddress[1]}-${inAddress[2]}-${inAddress[3] ?? '01'}T00:00:00Z` : null);
+	const text = inAddress ? `${inAddress[1]}-${inAddress[2]}-${inAddress[3] ?? '01'}T00:00:00Z` : page.lastmod;
 	if (!text) return null;
 	const date = new Date(text);
-	return Number.isNaN(date.getTime()) || date > now ? null : date;
+	// A day of slack: a date without a time can be "tomorrow" in UTC.
+	return Number.isNaN(date.getTime()) || date.getTime() > now.getTime() + DAY_MS ? null : date;
 }
 
 /**

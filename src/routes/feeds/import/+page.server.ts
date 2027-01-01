@@ -10,6 +10,7 @@ import { parseSitemap, pageDate, groupPages, selectPages, type SitemapPage } fro
 
 /** Sitemaps read from one sitemap index; the rest are reported, not read. */
 const MAX_CHILD_SITEMAPS = 50;
+const MAX_SITEMAP_BYTES = 100 * 1024 * 1024;
 
 /**
  * "First seen" of an imported page whose date is unknown. The off-feed re-check
@@ -47,7 +48,7 @@ async function fetchSitemapText(url: string): Promise<string> {
 	if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
 	const bytes = Buffer.from(await response.arrayBuffer());
 	// A .xml.gz file is compressed as a file, which fetch does not undo.
-	return bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes).toString('utf8') : bytes.toString('utf8');
+	return bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes, { maxOutputLength: MAX_SITEMAP_BYTES }).toString('utf8') : bytes.toString('utf8');
 }
 
 /** Every page of a sitemap, or of the sitemaps its index points to (one level). */
@@ -55,10 +56,17 @@ async function fetchSitemapPages(sitemapUrl: string): Promise<{ pages: SitemapPa
 	const top = parseSitemap(await fetchSitemapText(sitemapUrl));
 	const children = top.sitemaps.slice(0, MAX_CHILD_SITEMAPS);
 	const pages = [...top.pages];
+	let unreadSitemaps = top.sitemaps.length - children.length;
 	for (const child of children) {
-		pages.push(...parseSitemap(await fetchSitemapText(child)).pages);
+		try {
+			pages.push(...parseSitemap(await fetchSitemapText(child)).pages);
+		} catch (err: any) {
+			// One broken sitemap must not hide the others: it is reported as not read.
+			console.error(`Sitemap import: ${err.message}`);
+			unreadSitemaps++;
+		}
 	}
-	return { pages, unreadSitemaps: top.sitemaps.length - children.length };
+	return { pages, unreadSitemaps };
 }
 
 /** The fields both steps share, validated. */
@@ -120,6 +128,9 @@ export const actions = {
 		const shapes = formData.getAll('shape').map(String);
 		const pages = selectPages(read.pages, shapes, read.since);
 		if (pages.length === 0) return fail(400, { values: read.values, error: 'Choose at least one kind of page to import' });
+
+		// Reading the sitemap takes a while: another import may have started since.
+		if (importStatus.running) return fail(400, { error: 'Import already in progress. Check status below.' });
 
 		const feedId = read.feed.id;
 		importStatus = {
