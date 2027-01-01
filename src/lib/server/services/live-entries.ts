@@ -5,8 +5,11 @@
  * LiveBlogPosting.liveBlogUpdate). Across outlets that list is good for one
  * thing: which entries are on the page, in page order. Its bodies are often cut
  * short and its dates are sometimes the blog's, so edits are still found in the
- * page text. The list only tells entries that moved to an older page apart
- * from text that was deleted.
+ * page text.
+ *
+ * ponytail: stored with each version and not used yet. A live blog's oldest
+ * entries leaving for an older page read as removed; telling that from a
+ * deletion needs these lists, and a rule tried against real stored ones.
  */
 
 export interface LiveEntry {
@@ -74,30 +77,4 @@ export function liveEntriesOf(html: string): LiveEntry[] {
 	const keyed = entries.map((entry) => ({ key: hasOwnIds ? entry.id : entry.fallback, text: entry.text }));
 	// Keys that still collide cannot say which entry left: better no list than a wrong one.
 	return new Set(keyed.map((entry) => entry.key)).size === keyed.length ? keyed : [];
-}
-
-/**
- * The entries of the old page that moved to an older page, and those that
- * stayed. Only when the two lists show exactly that: both newest first, a new
- * entry on top, the entries that stayed in the same order, and those that left
- * all older than every one that stayed. Otherwise nothing moved out, as far as
- * the lists can tell.
- */
-export function entriesMovedOut(
-	oldEntries: readonly LiveEntry[] | null | undefined,
-	newEntries: readonly LiveEntry[] | null | undefined
-): { movedOut: LiveEntry[]; stayed: LiveEntry[] } {
-	const none = { movedOut: [], stayed: [] };
-	if (!oldEntries?.length || !newEntries?.length) return none;
-	const shown = new Set(newEntries.map((entry) => entry.key));
-	const known = new Set(oldEntries.map((entry) => entry.key));
-	const firstGone = oldEntries.findIndex((entry) => !shown.has(entry.key));
-	if (firstGone <= 0) return none; // nothing left the page, or nothing of it stayed
-	const stayed = oldEntries.slice(0, firstGone);
-	const movedOut = oldEntries.slice(firstGone);
-	if (movedOut.some((entry) => shown.has(entry.key))) return none; // removed from the middle: not the window
-	if (known.has(newEntries[0].key)) return none; // no new entry on top: not a page that grows from the top
-	const stillShown = newEntries.filter((entry) => known.has(entry.key));
-	if (stillShown.some((entry, index) => entry.key !== stayed[index].key)) return none; // reordered
-	return { movedOut, stayed };
 }

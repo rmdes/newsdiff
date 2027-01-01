@@ -22,7 +22,6 @@ import { fileURLToPath } from 'node:url';
 import { diffLines } from 'diff';
 import { evaluateChange } from '../../src/lib/server/services/differ';
 import { extractArticle } from '../../src/lib/server/services/extractor';
-import type { LiveEntry } from '../../src/lib/server/services/live-entries';
 import { sharedLines, withoutFurniture } from '../../src/lib/server/services/furniture-lines';
 import { collectionDir, listRounds, parseArgs, readJson, type UrlMap } from './shared';
 
@@ -36,8 +35,6 @@ interface Page {
 	/** Text the page itself marks as a time (services/time-marks). */
 	timeMarks: string[];
 	navLines: string[];
-	/** Absent in rounds extracted before entries were read. */
-	liveEntries?: LiveEntry[];
 }
 
 interface Change {
@@ -60,7 +57,7 @@ type Label = 'edit' | 'noise';
 
 const MAX_PAGE_CHARS = 4_000_000;
 /** Files whose change invalidates cached extractions. */
-const EXTRACTION_SOURCES = ['extractor.ts', 'time-marks.ts', 'nav-lines.ts', 'live-entries.ts'];
+const EXTRACTION_SOURCES = ['extractor.ts', 'time-marks.ts', 'nav-lines.ts'];
 const DETAIL_LINES = 6;
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
 
@@ -87,8 +84,7 @@ async function extractOutlet(round: string, outlet: string, urls: UrlMap): Promi
 			isLiveBlog: extracted?.isLiveBlog ?? false,
 			content: extracted?.content ?? null,
 			timeMarks: extracted?.timeMarks ?? [],
-			navLines: extracted?.navLines ?? [],
-			liveEntries: extracted?.liveEntries ?? []
+			navLines: extracted?.navLines ?? []
 		});
 	}
 	return pages;
@@ -140,8 +136,7 @@ function findChanges(before: Page[], after: Page[], against?: Judge): { pairs: n
 		const verdict = evaluateChange(old.title, old.content, now.title, now.content, {
 			isLiveBlog: now.isLiveBlog,
 			furniture,
-			timeMarks: { old: old.timeMarks, new: now.timeMarks },
-			liveEntries: { old: old.liveEntries ?? null, new: now.liveEntries ?? null }
+			timeMarks: { old: old.timeMarks, new: now.timeMarks }
 		});
 		const changedLines = diffLines(old.content, now.content)
 			.filter((part) => part.added || part.removed)

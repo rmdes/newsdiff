@@ -1,9 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { liveEntriesOf, entriesMovedOut } from './live-entries';
+import { liveEntriesOf } from './live-entries';
 
 const page = (updates: object[], wrap = (blog: object) => blog as unknown) =>
 	`<html><head><script type="application/ld+json">${JSON.stringify(wrap({ '@type': 'LiveBlogPosting', headline: 'Blog', liveBlogUpdate: updates }))}</script></head><body></body></html>`;
-const entry = (key: string) => ({ key, text: `Entry ${key}` });
 
 describe('liveEntriesOf', () => {
 	it('reads the entries a page declares, in order, keyed by their own address', () => {
@@ -50,37 +49,5 @@ describe('liveEntriesOf', () => {
 		expect(liveEntriesOf(page([{ '@id': 'a', articleBody: 'It&#x27;s &#X2019; here' }]))[0].text).toBe('It\'s \u2019 here');
 		expect(only.text).not.toContain('\0');
 		expect(only.text.isWellFormed()).toBe(true);
-	});
-});
-
-describe('entriesMovedOut', () => {
-	const old = ['e5', 'e4', 'e3', 'e2', 'e1'].map(entry);
-	const keys = (next: string[]) => entriesMovedOut(old, next.map(entry)).movedOut.map((e) => e.key);
-
-	it('names the oldest entries that left as new ones arrived, and those that stayed', () => {
-		const result = entriesMovedOut(old, ['e7', 'e6', 'e5', 'e4', 'e3'].map(entry));
-		expect(result.movedOut.map((e) => e.key)).toEqual(['e2', 'e1']);
-		expect(result.stayed.map((e) => e.key)).toEqual(['e5', 'e4', 'e3']);
-	});
-
-	it('names none when an entry was removed from the middle of the page', () => {
-		expect(keys(['e6', 'e5', 'e4', 'e2', 'e1'])).toEqual([]);
-		expect(keys(['e6', 'e5', 'e3', 'e1'])).toEqual([]);
-	});
-
-	it('names none when the page did not grow, when nothing stayed, or when a list is missing', () => {
-		expect(keys(['e5', 'e4', 'e3'])).toEqual([]);
-		expect(keys(['e9', 'e8'])).toEqual([]);
-		expect(keys(['e6', 'e5', 'e4', 'e3', 'e2', 'e1'])).toEqual([]);
-		expect(entriesMovedOut(null, old).movedOut).toEqual([]);
-		expect(entriesMovedOut(old, []).movedOut).toEqual([]);
-	});
-
-	it('names none for a list kept oldest first, where the last entry is the newest and its loss a retraction', () => {
-		expect(entriesMovedOut(['c', 'a', 'x'].map(entry), ['c', 'a', 'n'].map(entry)).movedOut).toEqual([]);
-	});
-
-	it('names none when the entries that stayed changed order', () => {
-		expect(keys(['e6', 'e4', 'e5', 'e3'])).toEqual([]);
 	});
 });

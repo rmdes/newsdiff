@@ -162,7 +162,6 @@ export async function processArticle(
 				ignoreTitleChanges: feed.ignoreTitleChanges,
 				isLiveBlog: extracted.isLiveBlog,
 				timeMarks: { old: latestVersion.timeMarks, new: extracted.timeMarks },
-				liveEntries: { old: latestVersion.liveEntries, new: extracted.liveEntries },
 				// The version is already stored: a failed lookup must not lose the diff.
 				furniture: await loadFurniture(feed.id, article.id, [...(latestVersion.navLines ?? []), ...extracted.navLines]).catch((err) => {
 					console.warn(`Furniture lookup failed for ${finalUrl}: ${err.message || err}`);

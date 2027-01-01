@@ -260,3 +260,14 @@ describe('extractArticle — link preview cards inside a post', () => {
 	});
 });
 
+describe('live-blog entries', () => {
+	const body = '<article><h1>Talks live</h1>' + '<p>Delegations arrived at the Palais des Nations this morning for a second day.</p>'.repeat(8) + '</article>';
+	const page = (type: string) =>
+		`<html><head><title>Talks live</title><script type="application/ld+json">${JSON.stringify({ '@type': type, liveBlogUpdate: [{ '@id': 'e1', headline: 'Opening', articleBody: 'Good morning.' }] })}</script></head><body>${body}</body></html>`;
+
+	it('keeps the entries a live blog declares, and none for a page that is not one', async () => {
+		expect((await extractArticle(page('LiveBlogPosting'), 'https://n.example/live/talks'))?.liveEntries).toEqual([{ key: 'e1', text: 'Opening\nGood morning.' }]);
+		expect((await extractArticle(page('NewsArticle'), 'https://n.example/2026/talks'))?.liveEntries).toEqual([]);
+	});
+});
+

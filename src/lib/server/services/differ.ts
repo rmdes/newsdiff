@@ -1,7 +1,6 @@
 import { diffArrays, diffWords } from 'diff';
 import { withoutFurniture } from './furniture-lines';
 import { withMomentsForStamps } from './time-marks';
-import { entriesMovedOut, type LiveEntry } from './live-entries';
 
 export interface DiffResult {
 	html: string;
@@ -390,12 +389,12 @@ export function isBoring(oldText: string, newText: string, options: { ticking?: 
  * ticking on older entries are left out of the comparison.
  *
  * Words inserted into a published line are an edit, not growth.
- *
- * `movedOut` are the entries the page itself says left for an older page (see
- * services/live-entries). Without them, lines missing from the end read as
- * removed: the text has no mark between entries to tell the two apart.
  */
-export function isPureAddition(oldText: string, newText: string, window: { movedOut: readonly LiveEntry[]; stayed: readonly LiveEntry[] } = { movedOut: [], stayed: [] }): boolean {
+// ponytail: entries that move to an older page as new ones arrive read as
+// removed, so such a change is shown. The text has no mark between entries to
+// tell that from a deletion; it needs the page's own list of entries
+// (LiveBlogPosting.liveBlogUpdate) stored per version.
+export function isPureAddition(oldText: string, newText: string): boolean {
 	// Only used for live blogs, which tick.
 	const o = normalizeForCompare(oldText, true);
 	const n = normalizeForCompare(newText, true);
@@ -406,65 +405,12 @@ export function isPureAddition(oldText: string, newText: string, window: { moved
 			.split('\n')
 			.map(normalizeWhitespace)
 			.filter((line) => line.replace(PUNCTUATION, '').replace(/\|/g, '') !== '');
-	const oldLines = lines(oldText);
 	const newLines = lines(newText);
-	const movedOutFrom = window.movedOut.length ? startOfMovedOut(oldLines, lines(window.movedOut[0].text), window.stayed.map((entry) => lines(entry.text).join(' '))) : -1;
-	const matched = new Set<number>();
 	let at = 0;
-	let keptUntil = 0; // in the new page, just past the last line of what stayed
-	const isGrowth = oldLines.every((line, index) => {
-		const found = newLines.indexOf(line, at);
-		// A live blog shows its latest entries only. From where the first entry
-		// that moved to an older page begins, a missing line is not a removal.
-		const isBelow = movedOutFrom >= 0 && index >= movedOutFrom;
-		if (found < 0) return isBelow;
-		// ...but what left the page is gone from it: a full line still there
-		// means the entries below are still shown, and their lines were cut.
-		if (isBelow && line.length >= ENTRY_ANCHOR_MIN_LENGTH) return false;
-		matched.add(found);
-		at = found + 1;
-		if (!isBelow) keptUntil = at;
-		return true;
+	return lines(oldText).every((line) => {
+		at = newLines.indexOf(line, at) + 1;
+		return at > 0;
 	});
-	// New entries arrive above those that stayed. New text below them, while
-	// lines went missing, is an entry reworded in place.
-	const hasNewBelow = movedOutFrom >= 0 && newLines.some((_, index) => index >= keptUntil && !matched.has(index));
-	return isGrowth && !hasNewBelow;
-}
-
-const ENTRY_PROBE_LENGTH = 80;
-const ENTRY_ANCHOR_MIN_LENGTH = 30;
-const ENTRY_BODY_WITHIN = 4;
-
-/**
- * Where the first entry that moved out begins among the old page's lines, or
- * -1 when that cannot be established. Nothing is guessed: the entry begins at
- * the line its body opens with, the last such line on the page, or at its
- * headline when that stands just above, whole. (A headline alone is not
- * enough: it may stand in a "key events" list, and a page may declare its own
- * title as the headline of an entry that has none.) And the entries that
- * stayed must be found above that point, none of their lines below.
- */
-function startOfMovedOut(pageLines: string[], entryLines: string[], stayedTexts: string[]): number {
-	const bodyText = entryLines.slice(entryLines.length > 1 ? 1 : 0).join(' ');
-	const isIn = (text: string, line: string) => text.includes(line.slice(0, ENTRY_PROBE_LENGTH));
-	const isFull = (line: string) => line.length >= ENTRY_ANCHOR_MIN_LENGTH;
-	const isOfStayed = (line: string) => stayedTexts.some((text) => isIn(text, line));
-	const lastLineOf = (text: string) => pageLines.findLastIndex((line) => isFull(line) && isIn(text, line));
-
-	let start = pageLines.findLastIndex((line) => isFull(line) && bodyText.startsWith(line.slice(0, ENTRY_PROBE_LENGTH)));
-	if (start < 0) return -1;
-	const head = pageLines.slice(Math.max(0, start - ENTRY_BODY_WITHIN), start).lastIndexOf(entryLines[0]);
-	if (entryLines.length > 1 && head >= 0) start = Math.max(0, start - ENTRY_BODY_WITHIN) + head;
-	// What lies below must belong to nothing still shown. No line from there on
-	// may be of an entry that stayed, and the entries that stayed must be found
-	// above: all of those found, and at least half of them (an entry made of a
-	// picture or an embed has no line to find). A page kept oldest first, or a
-	// list that does not match the page, fails one of these.
-	if (pageLines.slice(start).some(isOfStayed)) return -1;
-	const found = stayedTexts.map(lastLineOf).filter((last) => last >= 0);
-	const isAllAbove = found.every((last) => last < start) && found.length > 0 && found.length * 2 >= stayedTexts.length;
-	return isAllAbove ? start : -1;
 }
 
 /**
@@ -516,8 +462,6 @@ export interface FeedPolicy {
 	furniture?: ReadonlySet<string>;
 	/** What each version's own page marked as a time (see services/time-marks). */
 	timeMarks?: { old: readonly string[] | null; new: readonly string[] | null };
-	/** The entries each version's page declared, for a live blog (see services/live-entries). */
-	liveEntries?: { old: readonly LiveEntry[] | null; new: readonly LiveEntry[] | null };
 }
 
 export interface ChangeEvaluation {
@@ -582,7 +526,7 @@ export function evaluateChange(
 		isBoring(withMomentsForStamps(oldOwn, policy.timeMarks?.old), withMomentsForStamps(newOwn, policy.timeMarks?.new), options) ||
 		// On the full text: with a shared line filtered from one side only, an edit
 		// to it would pass for an addition.
-		(policy.isLiveBlog === true && isPureAddition(oldContent, newContent, entriesMovedOut(policy.liveEntries?.old, policy.liveEntries?.new)));
+		(policy.isLiveBlog === true && isPureAddition(oldContent, newContent));
 	const isBoringResult = contentBoring && !titleChanged;
 
 	return {

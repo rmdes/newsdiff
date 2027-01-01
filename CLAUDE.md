@@ -48,9 +48,9 @@ npm run corpus:replay    # Replay two rounds through extractor + differ + filter
 
 ## Test Coverage
 
-400 tests across 17 files. Run with `npm test`.
+378 tests across 17 files. Run with `npm test`.
 
-Covered modules: `differ` (220), `extractor` (33), `websub` (21), `auth` (13), `feed-parser` (10), `atom-builder` (7), `bluesky` (5), `schema` (5), `thread` (6), `rate-limit` (6), `card-generator` (6), `recheck` (4), `furniture` (16), `time-marks` (22), `startup` (4), `sitemap` (11), `live-entries` (11).
+Covered modules: `differ` (202), `extractor` (34), `websub` (21), `auth` (13), `feed-parser` (10), `atom-builder` (7), `bluesky` (5), `schema` (5), `thread` (6), `rate-limit` (6), `card-generator` (6), `recheck` (4), `furniture` (16), `time-marks` (22), `startup` (4), `sitemap` (11), `live-entries` (6).
 
 **Corpus** (`scripts/corpus/`, see its README): the noise filter, furniture rule and extractor are judged against a local collection of real pages from ~60 outlets worldwide, not against one instance's feeds. Run `corpus:replay` before and after changing any of them; a real edit hidden is a bug.
 
