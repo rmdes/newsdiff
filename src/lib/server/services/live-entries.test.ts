@@ -12,8 +12,8 @@ describe('liveEntriesOf', () => {
 			{ '@type': 'BlogPosting', url: 'https://n.example/live#b1', headline: 'First', articleBody: 'Earlier text.' }
 		]);
 		expect(liveEntriesOf(html)).toEqual([
-			{ key: 'https://n.example/live#b2', text: 'Second Later text.' },
-			{ key: 'https://n.example/live#b1', text: 'First Earlier text.' }
+			{ key: 'https://n.example/live#b2', text: 'Second\nLater text.' },
+			{ key: 'https://n.example/live#b1', text: 'First\nEarlier text.' }
 		]);
 	});
 

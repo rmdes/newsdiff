@@ -408,8 +408,7 @@ export function isPureAddition(oldText: string, newText: string, window: { moved
 			.filter((line) => line.replace(PUNCTUATION, '').replace(/\|/g, '') !== '');
 	const oldLines = lines(oldText);
 	const newLines = lines(newText);
-	const asLine = (entry: LiveEntry) => lines(entry.text).join(' ');
-	const movedOutFrom = window.movedOut.length ? startOfMovedOut(oldLines, asLine(window.movedOut[0]), window.stayed.map(asLine)) : -1;
+	const movedOutFrom = window.movedOut.length ? startOfMovedOut(oldLines, lines(window.movedOut[0].text), window.stayed.map((entry) => lines(entry.text).join(' '))) : -1;
 	const matched = new Set<number>();
 	let at = 0;
 	let keptUntil = 0; // in the new page, just past the last line of what stayed
@@ -435,40 +434,28 @@ export function isPureAddition(oldText: string, newText: string, window: { moved
 
 const ENTRY_PROBE_LENGTH = 80;
 const ENTRY_ANCHOR_MIN_LENGTH = 30;
-const ENTRY_HEAD_LOOKBACK = 4;
-const ENTRY_HEAD_MIN_LENGTH = 8;
+const ENTRY_BODY_WITHIN = 4;
 
 /**
  * Where the first entry that moved out begins among the old page's lines, or
- * -1 when that cannot be established. It is established only when the entries
- * that stayed are found on the page above that point and none of their lines
- * below it: then what lies below belongs to entries that left.
- *
- * The entry's headline may also stand in a "key events" list near the top: its
- * last substantial line is found first, then the lines of the entry above it.
+ * -1 when that cannot be established. Nothing is guessed: the entry begins at
+ * the line its body opens with, the last such line on the page, or at its
+ * headline when that stands just above, whole. (A headline alone is not
+ * enough: it may stand in a "key events" list, and a page may declare its own
+ * title as the headline of an entry that has none.) And the entries that
+ * stayed must be found above that point, none of their lines below.
  */
-function startOfMovedOut(pageLines: string[], entryText: string, stayedTexts: string[]): number {
+function startOfMovedOut(pageLines: string[], entryLines: string[], stayedTexts: string[]): number {
+	const bodyText = entryLines.slice(entryLines.length > 1 ? 1 : 0).join(' ');
 	const isIn = (text: string, line: string) => text.includes(line.slice(0, ENTRY_PROBE_LENGTH));
+	const isFull = (line: string) => line.length >= ENTRY_ANCHOR_MIN_LENGTH;
 	const isOfStayed = (line: string) => stayedTexts.some((text) => isIn(text, line));
-	const isOfEntry = (line: string) => isIn(entryText, line) && !isOfStayed(line);
-	const lastLineOf = (text: string) => pageLines.findLastIndex((line) => line.length >= ENTRY_ANCHOR_MIN_LENGTH && isIn(text, line));
+	const lastLineOf = (text: string) => pageLines.findLastIndex((line) => isFull(line) && isIn(text, line));
 
-	// A line the page holds again further down (a sign-off) may be the copy of
-	// the entry above. One held again further up is a headline among the key events.
-	const isRepeatedBelow = (index: number) => pageLines.indexOf(pageLines[index], index + 1) >= 0;
-	let start = pageLines.findLastIndex((line) => line.length >= ENTRY_ANCHOR_MIN_LENGTH && isOfEntry(line));
+	let start = pageLines.findLastIndex((line) => isFull(line) && bodyText.startsWith(line.slice(0, ENTRY_PROBE_LENGTH)));
 	if (start < 0) return -1;
-	while (start > 0 && isOfEntry(pageLines[start - 1]) && !isRepeatedBelow(start - 1)) start--;
-	// A line the page adds inside the entry ("published at 13:02") stops the
-	// walk short of the headline: the line the entry's text opens with is its start.
-	for (let back = 1; back <= ENTRY_HEAD_LOOKBACK && start - back >= 0; back++) {
-		const line = pageLines[start - back];
-		if (isOfStayed(line) || isRepeatedBelow(start - back)) break;
-		if (line.length >= ENTRY_HEAD_MIN_LENGTH && entryText.startsWith(line.slice(0, ENTRY_PROBE_LENGTH))) {
-			start -= back;
-			break;
-		}
-	}
+	const head = pageLines.slice(Math.max(0, start - ENTRY_BODY_WITHIN), start).lastIndexOf(entryLines[0]);
+	if (entryLines.length > 1 && head >= 0) start = Math.max(0, start - ENTRY_BODY_WITHIN) + head;
 	// What lies below must belong to nothing still shown. No line from there on
 	// may be of an entry that stayed, and the entries that stayed must be found
 	// above: all of those found, and at least half of them (an entry made of a

@@ -794,10 +794,10 @@ describe('live blogs — entries that moved to an older page', () => {
 	const old = `Talks live\n\n${keyEvents}${third}\n\n${second}\n\n${first}\n\nFrom 5h ago`;
 	const entries = {
 		e4: { key: 'e4', text: fourth },
-		e3: { key: 'e3', text: third.replace(/\n\n/g, ' ') },
+		e3: { key: 'e3', text: third.replace('\n\n', '\n').replace(/\n\n/g, ' ') },
 		e2: { key: 'e2', text: second },
 		// The page cuts the body it declares: only the start of the entry is known.
-		e1: { key: 'e1', text: 'Opening summary Good morning and welcome to our live coverage of the talks in Geneva today. Here is what we' }
+		e1: { key: 'e1', text: 'Opening summary\nGood morning and welcome to our live coverage of the talks in Geneva today. Here is what we' }
 	};
 	const oldEntries = [entries.e3, entries.e2, entries.e1];
 	const judge = (next: string, newEntries: { key: string; text: string }[] | null) =>
@@ -889,6 +889,27 @@ describe('live blogs — entries that moved to an older page', () => {
 			const B = 'Entry B: the bridge will remain closed until further notice.';
 			const B2 = 'Entry B: the bridge will reopen on Wednesday morning.';
 			expect(shown([A, B].join('\n\n'), [N, A, B2].join('\n\n'), [e('a', A), e('b', B)], [e('n', N), e('a', A), e('b2', B2)])).toBe(true);
+		});
+
+		it('a line of a long entry that stayed, cut just above the entry that left, under a word that entry opens with', () => {
+			const departed = 'President Macron spoke to reporters outside the Elysee palace this evening.';
+			const cut = 'Police later said that two of the people detained had been released without charge.';
+			expect(shown([A, M, 'President', cut, departed].join('\n\n'), [N, A, M].join('\n\n'), [e('a', A), e('m', M), e('d', departed)], [e('n', N), e('a', A), e('m', M)])).toBe(true);
+		});
+
+		it('short lines of an entry that stayed, cut just above the entry that left, which names them', () => {
+			const departed = e('d', 'Overnight summary\nAir raid alerts sounded in Kharkiv and Odesa through the night.');
+			const oldText = [A, M, 'Kharkiv', 'Odesa', 'Overnight summary', 'Air raid alerts sounded in Kharkiv and Odesa through the night.'].join('\n\n');
+			expect(shown(oldText, [N, A, M, 'Kharkiv'].join('\n\n'), [e('a', A), e('m', M), departed], [e('n', N), e('a', A), e('m', M)])).toBe(true);
+			expect(shown(oldText, [N, A, M].join('\n\n'), [e('a', A), e('m', M), departed], [e('n', N), e('a', A), e('m', M)])).toBe(true);
+			// With those lines kept, the same change is the window sliding.
+			expect(shown(oldText, [N, A, M, 'Kharkiv', 'Odesa'].join('\n\n'), [e('a', A), e('m', M), departed], [e('n', N), e('a', A), e('m', M)])).toBe(false);
+		});
+
+		it('a headline alone is not taken for the entry: its body must follow', () => {
+			const departed = e('d', 'Summary\nHere is where things stand at the end of the second day of talks.');
+			const oldText = [A, M, 'Summary', 'A line of the long entry above that the list does not hold.'].join('\n\n');
+			expect(shown(oldText, [N, A, M].join('\n\n'), [e('a', A), e('m', M), departed], [e('n', N), e('a', A), e('m', M)])).toBe(true);
 		});
 
 		it('entries still listed that mostly cannot be found on the page', () => {

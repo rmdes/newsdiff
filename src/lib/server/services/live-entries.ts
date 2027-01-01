@@ -66,7 +66,8 @@ export function liveEntriesOf(html: string): LiveEntry[] {
 		id: asText(update.url) || asText(update['@id']),
 		// The date alone: a headline can be edited, and the entry must keep its name.
 		fallback: asText(update.datePublished),
-		text: storable(`${asText(update.headline)} ${asText(update.articleBody)}`.trim().slice(0, ENTRY_TEXT_LENGTH))
+		// The headline on a line of its own: it is how the entry is found in the page's text.
+		text: storable(`${asText(update.headline)}\n${asText(update.articleBody)}`.trim().slice(0, ENTRY_TEXT_LENGTH))
 	}));
 	// An address shared by every entry (the blog's own) names none of them.
 	const hasOwnIds = entries.every((entry) => entry.id) && new Set(entries.map((entry) => entry.id)).size === entries.length;
