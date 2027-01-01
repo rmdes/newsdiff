@@ -3,7 +3,22 @@ import { fail } from '@sveltejs/kit';
 import { db } from '$lib/server/db';
 import { feeds, articles, versions } from '$lib/server/db/schema';
 import { eq, desc } from 'drizzle-orm';
+import { gunzipSync } from 'node:zlib';
 import { extractArticle, computeHash } from '$lib/server/services/extractor';
+import { fetchAndParseFeed } from '$lib/server/services/feed-parser';
+import { parseSitemap, pageDate, groupPages, selectPages, type SitemapPage } from '$lib/server/services/sitemap';
+
+/** Sitemaps read from one sitemap index; the rest are reported, not read. */
+const MAX_CHILD_SITEMAPS = 50;
+
+/**
+ * "First seen" of an imported page whose date is unknown. The off-feed re-check
+ * only follows recent articles, and an import is a baseline, not news: such a
+ * page is compared again only when a feed lists it.
+ */
+// ponytail: a date stands in for "imported, age unknown"; give it a column of
+// its own if the interface ever shows when an article was first seen.
+const UNDATED_IMPORT = new Date(0);
 
 const USER_AGENT = 'NewsDiff/0.1 (+https://github.com/rmdes/newsdiff; sitemap importer)';
 
@@ -27,68 +42,104 @@ export const load: PageServerLoad = async () => {
 	return { feeds: allFeeds, status: { ...importStatus } };
 };
 
+async function fetchSitemapText(url: string): Promise<string> {
+	const response = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(30000) });
+	if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+	const bytes = Buffer.from(await response.arrayBuffer());
+	// A .xml.gz file is compressed as a file, which fetch does not undo.
+	return bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes).toString('utf8') : bytes.toString('utf8');
+}
+
+/** Every page of a sitemap, or of the sitemaps its index points to (one level). */
+async function fetchSitemapPages(sitemapUrl: string): Promise<{ pages: SitemapPage[]; unreadSitemaps: number }> {
+	const top = parseSitemap(await fetchSitemapText(sitemapUrl));
+	const children = top.sitemaps.slice(0, MAX_CHILD_SITEMAPS);
+	const pages = [...top.pages];
+	for (const child of children) {
+		pages.push(...parseSitemap(await fetchSitemapText(child)).pages);
+	}
+	return { pages, unreadSitemaps: top.sitemaps.length - children.length };
+}
+
+/** The fields both steps share, validated. */
+async function readRequest(formData: FormData) {
+	const sitemapUrl = formData.get('sitemapUrl')?.toString().trim() ?? '';
+	const feedId = Number(formData.get('feedId'));
+	const sinceText = formData.get('since')?.toString().trim() ?? '';
+	const values = { sitemapUrl, feedId, since: sinceText };
+
+	if (!sitemapUrl) return { values, error: 'Sitemap URL is required' };
+	if (!feedId) return { values, error: 'Select a feed to associate articles with' };
+	if (!URL.canParse(sitemapUrl) || !/^https?:$/.test(new URL(sitemapUrl).protocol)) {
+		return { values, error: 'Only HTTP/HTTPS URLs allowed' };
+	}
+	const since = sinceText ? new Date(`${sinceText}T00:00:00Z`) : null;
+	if (since && Number.isNaN(since.getTime())) return { values, error: 'Invalid date' };
+
+	const feed = await db.query.feeds.findFirst({ where: eq(feeds.id, feedId) });
+	if (!feed) return { values, error: 'Feed not found' };
+
+	try {
+		const sitemap = await fetchSitemapPages(sitemapUrl);
+		if (sitemap.pages.length === 0) return { values, error: 'No URLs found in sitemap' };
+		return { values, feed, since, ...sitemap };
+	} catch (err: any) {
+		return { values, error: `Failed to fetch sitemap: ${err.message}` };
+	}
+}
+
 export const actions = {
+	/** Step 1: read the sitemap and show what it holds. Nothing is imported. */
+	preview: async ({ request }) => {
+		const read = await readRequest(await request.formData());
+		if ('error' in read) return fail(400, read);
+
+		// The feed's own items show which addresses are articles on this site.
+		const feedUrls = await fetchAndParseFeed(read.feed.url)
+			.then((parsed) => parsed.items.map((item) => item.url))
+			.catch(() => []);
+
+		return {
+			values: read.values,
+			total: read.pages.length,
+			unreadSitemaps: read.unreadSitemaps,
+			groups: groupPages(read.pages, feedUrls, read.since)
+		};
+	},
+
+	/** Step 2: import the pages of the kinds chosen in the preview. */
 	import: async ({ request }) => {
 		if (importStatus.running) {
 			return fail(400, { error: 'Import already in progress. Check status below.' });
 		}
 
 		const formData = await request.formData();
-		const sitemapUrl = formData.get('sitemapUrl')?.toString().trim();
-		const feedId = Number(formData.get('feedId'));
+		const read = await readRequest(formData);
+		if ('error' in read) return fail(400, read);
 
-		if (!sitemapUrl) return fail(400, { error: 'Sitemap URL is required' });
-		if (!feedId) return fail(400, { error: 'Select a feed to associate articles with' });
+		const shapes = formData.getAll('shape').map(String);
+		const pages = selectPages(read.pages, shapes, read.since);
+		if (pages.length === 0) return fail(400, { values: read.values, error: 'Choose at least one kind of page to import' });
 
-		// Validate URL
-		let parsedUrl: URL;
-		try { parsedUrl = new URL(sitemapUrl); } catch { return fail(400, { error: 'Invalid URL' }); }
-		if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-			return fail(400, { error: 'Only HTTP/HTTPS URLs allowed' });
-		}
-
-		// Verify feed exists
-		const feed = await db.query.feeds.findFirst({ where: eq(feeds.id, feedId) });
-		if (!feed) return fail(400, { error: 'Feed not found' });
-
-		// Fetch and parse sitemap
-		let urls: string[];
-		try {
-			const response = await fetch(sitemapUrl, {
-				headers: { 'User-Agent': USER_AGENT },
-				signal: AbortSignal.timeout(30000)
-			});
-			if (!response.ok) return fail(400, { error: `Failed to fetch sitemap: ${response.status}` });
-
-			const text = await response.text();
-			urls = parseSitemap(text);
-		} catch (err: any) {
-			return fail(400, { error: `Failed to fetch sitemap: ${err.message}` });
-		}
-
-		if (urls.length === 0) {
-			return fail(400, { error: 'No URLs found in sitemap' });
-		}
-
-		// Reset status and start background import
+		const feedId = read.feed.id;
 		importStatus = {
-			running: true, total: urls.length,
+			running: true, total: pages.length,
 			processed: 0, stored: 0, skipped: 0, failed: 0, errors: []
 		};
 
-		console.log(`Sitemap import: starting ${urls.length} URLs for feed ${feed.name}`);
+		console.log(`Sitemap import: starting ${pages.length} URLs for feed ${read.feed.name}`);
 
 		// Fire-and-forget background import
 		(async () => {
-			for (const url of urls) {
+			for (const page of pages) {
 				try {
-					const result = await importUrl(url, feedId);
+					const result = await importUrl(page.url, feedId, pageDate(page) ?? UNDATED_IMPORT);
 					if (result === 'stored') importStatus.stored++;
 					else if (result === 'skipped') importStatus.skipped++;
 				} catch (err: any) {
 					importStatus.failed++;
 					if (importStatus.errors.length < 20) {
-						importStatus.errors.push(`${url}: ${err.message}`);
+						importStatus.errors.push(`${page.url}: ${err.message}`);
 					}
 				}
 				importStatus.processed++;
@@ -105,34 +156,16 @@ export const actions = {
 			console.log(`Sitemap import complete: ${importStatus.stored} stored, ${importStatus.skipped} skipped, ${importStatus.failed} failed out of ${importStatus.total}`);
 		})();
 
-		return { success: true, message: `Import started: ${urls.length} URLs queued. Refresh to see progress.` };
+		return { success: true, message: `Import started: ${pages.length} pages queued. Refresh to see progress.` };
 	}
 } satisfies Actions;
 
 /**
- * Parse a sitemap XML and extract all URLs.
- * Handles both sitemap index files and regular sitemaps.
- */
-function parseSitemap(xml: string): string[] {
-	const urls: string[] = [];
-
-	// Match <loc>...</loc> tags
-	const locRegex = /<loc>\s*(.*?)\s*<\/loc>/gi;
-	for (const match of xml.matchAll(locRegex)) {
-		const url = match[1].trim();
-		if (url.startsWith('http')) {
-			urls.push(url);
-		}
-	}
-
-	return urls;
-}
-
-/**
- * Import a single URL: fetch, extract, store as version 1.
+ * Import a single URL: fetch, extract, store as version 1. `seenAt` is the
+ * page's own date, so that it is re-checked by its real age, not as news.
  * Returns 'stored' if new version created, 'skipped' if already exists.
  */
-async function importUrl(url: string, feedId: number): Promise<'stored' | 'skipped'> {
+async function importUrl(url: string, feedId: number, seenAt: Date): Promise<'stored' | 'skipped'> {
 	// Check if article already has versions
 	const [existing] = await db
 		.select()
@@ -178,7 +211,7 @@ async function importUrl(url: string, feedId: number): Promise<'stored' | 'skipp
 		.insert(articles)
 		// Stamped as checked: the page was fetched just now, so an import must not
 		// flood the off-feed re-check queue ahead of articles that are really due.
-		.values({ feedId, url: finalUrl, lastCheckedAt: new Date(), lastFetchedAt: new Date() })
+		.values({ feedId, url: finalUrl, firstSeenAt: seenAt, lastCheckedAt: new Date(), lastFetchedAt: new Date() })
 		.onConflictDoUpdate({ target: articles.url, set: { feedId } })
 		.returning();
 

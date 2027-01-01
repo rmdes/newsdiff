@@ -117,7 +117,7 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-359 tests across 15 test files covering all core services:
+368 tests across 16 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
@@ -136,6 +136,7 @@ npm run migrate # Run DB migrations
 | `furniture` | 16 | Page furniture shared across a feed's articles is not an edit |
 | `time-marks` | 22 | A stamp the page marks with `<time datetime>` is noise only while its moment is unchanged |
 | `startup` | 4 | Every active feed's polling schedule is registered, even when one fails; a feed that stopped being polled is flagged |
+| `sitemap` | 9 | Sitemap and sitemap index parsing, page dates, grouping pages by the shape of their address |
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.
 
@@ -165,11 +166,14 @@ Botkit (:8001) ────┘
 To detect edits on articles published before NewsDiff was set up, import a sitemap to seed baseline versions:
 
 1. Go to `/feeds` → "Import from sitemap"
-2. Enter your sitemap URL (e.g., `https://example.com/sitemap.xml`)
-3. Select the feed to associate articles with
-4. Click "Start import" — progress is shown on the page
+2. Enter your sitemap URL (e.g., `https://example.com/sitemap.xml`; a sitemap index and `.xml.gz` files work too) and select the feed to associate articles with
+3. Optionally give a date: only pages dated on or after it are kept. The date is the one the sitemap gives (`lastmod`), else a date in the address (`/2026/08/15/`)
+4. Click "Read sitemap". Nothing is imported yet: the pages are listed by kind, grouped by the shape of their address (`/notes/N/N/N/*`, `/blog/page/*`, `/*`), with counts and examples
+5. Tick the kinds that are articles and click "Import"
 
-The import stores version 1 for each URL without creating any diffs or social posts. Future edits detected by the feed poller will diff against this baseline.
+A sitemap lists every page of a site: archive and index pages, the front page and static pages as well as articles. NewsDiff does not guess which is which. The kinds the feed itself lists are ticked to start with; the rest is your choice. Do not tick pages that change whenever the site is rebuilt (archives, indexes, statistics): each rebuild would be recorded as an edit.
+
+The import stores version 1 for each page without creating any diffs or social posts. An imported page is a baseline, not news: it is re-checked according to its own date, so a page older than the re-check window (30 days), or with no known date, is compared again only when a feed lists it.
 
 ### WebSub
 
