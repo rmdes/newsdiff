@@ -1,6 +1,7 @@
 import { diffArrays, diffWords } from 'diff';
 import { withoutFurniture } from './furniture-lines';
 import { withMomentsForStamps } from './time-marks';
+import { entriesMovedOut, type LiveEntry } from './live-entries';
 
 export interface DiffResult {
 	html: string;
@@ -389,12 +390,12 @@ export function isBoring(oldText: string, newText: string, options: { ticking?: 
  * ticking on older entries are left out of the comparison.
  *
  * Words inserted into a published line are an edit, not growth.
+ *
+ * `movedOut` are the entries the page itself says left for an older page (see
+ * services/live-entries). Without them, lines missing from the end read as
+ * removed: the text has no mark between entries to tell the two apart.
  */
-// ponytail: entries that move to an older page as new ones arrive read as
-// removed, so such a change is shown. The text has no mark between entries to
-// tell that from a deletion; it needs the page's own list of entries
-// (LiveBlogPosting.liveBlogUpdate) stored per version.
-export function isPureAddition(oldText: string, newText: string): boolean {
+export function isPureAddition(oldText: string, newText: string, movedOut: readonly LiveEntry[] = []): boolean {
 	// Only used for live blogs, which tick.
 	const o = normalizeForCompare(oldText, true);
 	const n = normalizeForCompare(newText, true);
@@ -405,12 +406,42 @@ export function isPureAddition(oldText: string, newText: string): boolean {
 			.split('\n')
 			.map(normalizeWhitespace)
 			.filter((line) => line.replace(PUNCTUATION, '').replace(/\|/g, '') !== '');
+	const oldLines = lines(oldText);
 	const newLines = lines(newText);
+	const movedOutFrom = startOfMovedOut(oldLines, lines(movedOut[0]?.text ?? '').join(' '));
 	let at = 0;
-	return lines(oldText).every((line) => {
-		at = newLines.indexOf(line, at) + 1;
-		return at > 0;
+	return oldLines.every((line, index) => {
+		const found = newLines.indexOf(line, at);
+		// A live blog shows its latest entries only. From where the first entry
+		// that moved to an older page begins, a missing line is not a removal.
+		if (found < 0) return movedOutFrom >= 0 && index >= movedOutFrom;
+		at = found + 1;
+		return true;
 	});
+}
+
+const ENTRY_PROBE_LENGTH = 80;
+const ENTRY_ANCHOR_MIN_LENGTH = 30;
+const ENTRY_HEAD_LOOKBACK = 4;
+const ENTRY_HEAD_MIN_LENGTH = 8;
+
+/**
+ * Where the text of an entry begins among the page's lines, or -1. The entry's
+ * headline may also stand in a "key events" list near the top: its last
+ * substantial line is found first, then the lines of the entry just above it.
+ */
+function startOfMovedOut(pageLines: string[], entryText: string): number {
+	if (!entryText) return -1;
+	const isOfEntry = (line: string) => entryText.includes(line.slice(0, ENTRY_PROBE_LENGTH));
+	let start = pageLines.findLastIndex((line) => line.length >= ENTRY_ANCHOR_MIN_LENGTH && isOfEntry(line));
+	while (start > 0 && isOfEntry(pageLines[start - 1])) start--;
+	// A line the page adds inside the entry ("published at 13:02") stops the
+	// walk short of the headline: the line the entry's text opens with is its start.
+	for (let back = 1; back <= ENTRY_HEAD_LOOKBACK && start - back >= 0; back++) {
+		const line = pageLines[start - back];
+		if (line.length >= ENTRY_HEAD_MIN_LENGTH && entryText.startsWith(line.slice(0, ENTRY_PROBE_LENGTH))) return start - back;
+	}
+	return start;
 }
 
 /**
@@ -462,6 +493,8 @@ export interface FeedPolicy {
 	furniture?: ReadonlySet<string>;
 	/** What each version's own page marked as a time (see services/time-marks). */
 	timeMarks?: { old: readonly string[] | null; new: readonly string[] | null };
+	/** The entries each version's page declared, for a live blog (see services/live-entries). */
+	liveEntries?: { old: readonly LiveEntry[] | null; new: readonly LiveEntry[] | null };
 }
 
 export interface ChangeEvaluation {
@@ -526,7 +559,7 @@ export function evaluateChange(
 		isBoring(withMomentsForStamps(oldOwn, policy.timeMarks?.old), withMomentsForStamps(newOwn, policy.timeMarks?.new), options) ||
 		// On the full text: with a shared line filtered from one side only, an edit
 		// to it would pass for an addition.
-		(policy.isLiveBlog === true && isPureAddition(oldContent, newContent));
+		(policy.isLiveBlog === true && isPureAddition(oldContent, newContent, entriesMovedOut(policy.liveEntries?.old, policy.liveEntries?.new)));
 	const isBoringResult = contentBoring && !titleChanged;
 
 	return {

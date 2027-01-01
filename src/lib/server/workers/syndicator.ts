@@ -12,6 +12,7 @@ import { loadBotProfile } from '../bot-profile';
 import { resolveThread } from '../services/thread';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { LiveEntry } from '../services/live-entries';
 
 export interface SyndicateJobData {
 	diffId: number;
@@ -22,8 +23,8 @@ const IMAGE_DIR = process.env.IMAGE_DIR || './images';
 type DiffWithVersions = {
 	articleId: number;
 	article: { isLiveBlog: boolean; feed: { id: number; siteName: string | null; ignoreTitleChanges: boolean } };
-	oldVersion: { title: string | null; contentText: string; timeMarks: string[] | null; navLines: string[] | null };
-	newVersion: { title: string | null; contentText: string; timeMarks: string[] | null; navLines: string[] | null };
+	oldVersion: { title: string | null; contentText: string; timeMarks: string[] | null; navLines: string[] | null; liveEntries: LiveEntry[] | null };
+	newVersion: { title: string | null; contentText: string; timeMarks: string[] | null; navLines: string[] | null; liveEntries: LiveEntry[] | null };
 };
 
 /** True when the change is worth showing only if page furniture counts as content. */
@@ -36,6 +37,7 @@ async function isFurnitureOnly(diff: DiffWithVersions): Promise<boolean> {
 			ignoreTitleChanges: diff.article.feed.ignoreTitleChanges,
 			isLiveBlog: diff.article.isLiveBlog,
 			timeMarks: { old: diff.oldVersion.timeMarks, new: diff.newVersion.timeMarks },
+			liveEntries: { old: diff.oldVersion.liveEntries, new: diff.newVersion.liveEntries },
 			furniture: known
 		}).isBoring;
 	return judge(furniture) && !judge(undefined);

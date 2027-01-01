@@ -1,0 +1,1 @@
+ALTER TABLE "versions" ADD COLUMN "live_entries" jsonb;

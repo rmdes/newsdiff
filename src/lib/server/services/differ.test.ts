@@ -784,3 +784,56 @@ describe('diff view — text without spaces between words', () => {
 	});
 });
 
+describe('live blogs — entries that moved to an older page', () => {
+	// As a page stores it: a key-events list, then the entries, newest first, with no mark between them.
+	const keyEvents = 'Key events\n\n2h ago\n\nCeasefire talks resume in Geneva\n\n5h ago\n\nOpening summary\n\n';
+	const third = 'Ceasefire talks resume in Geneva\n\nDelegations arrived at the Palais des Nations shortly after nine this morning.\n\nNo statement is expected before the afternoon session ends.';
+	const second = 'The foreign minister declined to comment when asked about the timetable for a deal.';
+	const first = 'Opening summary\n\nGood morning and welcome to our live coverage of the talks in Geneva today.\n\nHere is what we know so far about the positions of the two sides.';
+	const fourth = 'A spokesperson says the afternoon session has been moved forward by an hour.';
+	const old = `Talks live\n\n${keyEvents}${third}\n\n${second}\n\n${first}\n\nFrom 5h ago`;
+	const entries = {
+		e4: { key: 'e4', text: fourth },
+		e3: { key: 'e3', text: third.replace(/\n\n/g, ' ') },
+		e2: { key: 'e2', text: second },
+		// The page cuts the body it declares: only the start of the entry is known.
+		e1: { key: 'e1', text: 'Opening summary Good morning and welcome to our live coverage of the talks in Geneva today. Here is what we' }
+	};
+	const oldEntries = [entries.e3, entries.e2, entries.e1];
+	const judge = (next: string, newEntries: { key: string; text: string }[] | null) =>
+		evaluateChange('T', old, 'T', next, { isLiveBlog: true, liveEntries: { old: oldEntries, new: newEntries } }).isBoring;
+
+	const slid = `Talks live\n\n${keyEvents}${fourth}\n\n${third}\n\n${second}\n\nFrom 5h ago`;
+
+	it('hides a new entry arriving while the oldest entry leaves the page', () => {
+		expect(judge(slid, [entries.e4, entries.e3, entries.e2])).toBe(true);
+	});
+
+	it('finds the start of the entry that left when the page puts a line of its own under the headline', () => {
+		const stamped = (text: string) => text.replace('Opening summary\n\nGood morning', 'Opening summary\n\nPublished by the live desk\n\nGood morning');
+		expect(evaluateChange('T', stamped(old), 'T', slid, { isLiveBlog: true, liveEntries: { old: oldEntries, new: [entries.e4, entries.e3, entries.e2] } }).isBoring).toBe(true);
+	});
+
+	it('shows the same text when the page does not say which entries it holds', () => {
+		expect(judge(slid, null)).toBe(false);
+		expect(evaluateChange('T', old, 'T', slid, { isLiveBlog: true }).isBoring).toBe(false);
+	});
+
+	it('shows it when the page says the oldest entry is still there: its text was deleted', () => {
+		expect(judge(slid, [entries.e4, entries.e3, entries.e2, entries.e1])).toBe(false);
+	});
+
+	it('shows an entry still on the page that was reworded or cut while another left', () => {
+		expect(judge(slid.replace('declined to comment', 'refused to comment'), [entries.e4, entries.e3, entries.e2])).toBe(false);
+		expect(judge(slid.replace('\n\nNo statement is expected before the afternoon session ends.', ''), [entries.e4, entries.e3, entries.e2])).toBe(false);
+	});
+
+	it('shows an entry removed from the middle of the page', () => {
+		const next = `Talks live\n\n${keyEvents}${fourth}\n\n${third}\n\n${first}\n\nFrom 5h ago`;
+		expect(judge(next, [entries.e4, entries.e3, entries.e1])).toBe(false);
+	});
+
+	it('shows a key event dropped from the list at the top, even when its entry left the page', () => {
+		expect(judge(slid.replace('5h ago\n\nOpening summary\n\n', ''), [entries.e4, entries.e3, entries.e2])).toBe(false);
+	});
+});

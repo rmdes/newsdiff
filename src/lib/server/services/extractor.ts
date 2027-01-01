@@ -5,6 +5,7 @@ import { mf2 } from 'microformats-parser';
 import { createHash } from 'node:crypto';
 import { collectNavLines } from './nav-lines';
 import { timeMarksOf } from './time-marks';
+import { liveEntriesOf, type LiveEntry } from './live-entries';
 
 export interface ExtractedArticle {
 	title: string;
@@ -15,9 +16,11 @@ export interface ExtractedArticle {
 	timeMarks: string[];
 	/** Lines that are link text on the page: furniture, if other articles carry them too (see services/nav-lines). */
 	navLines: string[];
+	/** The entries a live blog declares it is showing (see services/live-entries). Empty for anything else. */
+	liveEntries: LiveEntry[];
 }
 
-type ExtractedContent = Omit<ExtractedArticle, 'isLiveBlog' | 'timeMarks' | 'navLines'>;
+type ExtractedContent = Omit<ExtractedArticle, 'isLiveBlog' | 'timeMarks' | 'navLines' | 'liveEntries'>;
 
 /** Coalesce live-blog updates into snapshots at most this often. */
 export const LIVE_BLOG_SNAPSHOT_MS = 30 * 60 * 1000;
@@ -192,7 +195,8 @@ function looksLikeFeedListing(text: string): boolean {
 export async function extractArticle(html: string, url: string): Promise<ExtractedArticle | null> {
 	const content = await extractContent(html, url);
 	if (!content) return null;
-	return { ...content, isLiveBlog: detectLiveBlog(html, url), ...pageEvidence(html, content.content) };
+	const isLiveBlog = detectLiveBlog(html, url);
+	return { ...content, isLiveBlog, liveEntries: isLiveBlog ? liveEntriesOf(html) : [], ...pageEvidence(html, content.content) };
 }
 
 /** What the raw page says about the extracted text: its time stamps and its link text. One parse for both. */

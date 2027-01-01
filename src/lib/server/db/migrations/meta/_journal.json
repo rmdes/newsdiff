@@ -71,6 +71,13 @@
       "when": 1798556456471,
       "tag": "0009_unique_ender_wiggin",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798826824212,
+      "tag": "0010_certain_lizard",
+      "breakpoints": true
     }
   ]
 }

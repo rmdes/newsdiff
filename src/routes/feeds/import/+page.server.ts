@@ -244,6 +244,7 @@ async function importUrl(url: string, feedId: number, seenAt: Date): Promise<'st
 		contentHash,
 		timeMarks: extracted.timeMarks,
 		navLines: extracted.navLines,
+		liveEntries: extracted.liveEntries.length ? extracted.liveEntries : null,
 		versionNumber: 1
 	});
 
