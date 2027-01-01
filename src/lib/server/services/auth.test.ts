@@ -5,7 +5,7 @@ beforeEach(() => {
 	vi.stubEnv('CLOUDRON_OIDC_CLIENT_SECRET', 'test-secret-for-testing');
 });
 
-import { createSessionCookie, parseSessionCookie, clearSessionCookie, isOidcEnabled, isAllowedUser, signedInUser } from '../auth';
+import { createSessionCookie, parseSessionCookie, clearSessionCookie, isOidcEnabled, isAllowedUser, signedInUser, safeReturnTo } from '../auth';
 
 describe('isOidcEnabled', () => {
 	it('returns false when env vars are not set', () => {
@@ -185,6 +185,23 @@ describe('OIDC with the operator’s own provider', () => {
 		expect(signedInUser(cookie)).toBeNull();
 	});
 
+	it('a session made while everyone was admitted does not pass for a verified address once a list is set', () => {
+		ownProvider('*');
+		const cookie = createSessionCookie({ email: 'ana@example.com', name: 'Someone', emailVerified: false }).split(';')[0];
+		expect(signedInUser(cookie)?.email).toBe('ana@example.com');
+		vi.stubEnv('OIDC_ALLOWED_EMAILS', 'ana@example.com');
+		expect(signedInUser(cookie)).toBeNull();
+	});
+
+	it('a session does not outlive a change of provider, even with the same session secret', () => {
+		ownProvider('*');
+		vi.stubEnv('OIDC_SESSION_SECRET', 'kept-across-changes');
+		const cookie = createSessionCookie({ email: 'ana@example.com', name: 'Ana' }).split(';')[0];
+		expect(parseSessionCookie(cookie)).not.toBeNull();
+		vi.stubEnv('OIDC_ISSUER', 'https://other.example.com');
+		expect(parseSessionCookie(cookie)).toBeNull();
+	});
+
 	it('on Cloudron, Cloudron decides who may sign in: no list is needed, and its settings win', () => {
 		ownProvider('ana@example.com');
 		vi.stubEnv('CLOUDRON_OIDC_ISSUER', 'https://my.cloudron.example');
@@ -199,6 +216,19 @@ describe('OIDC with the operator’s own provider', () => {
 		vi.stubEnv('OIDC_ISSUER', '');
 		expect(signedInUser('newsdiff_session=x.y')).toBeNull();
 		expect(isAllowedUser({ email: 'ana@example.com' })).toBe(false);
+	});
+});
+
+describe('safeReturnTo', () => {
+	const origin = 'https://diff.example.com';
+	it('keeps a page of this site, with its query', () => {
+		expect(safeReturnTo('/feeds/import?x=1', origin)).toBe('/feeds/import?x=1');
+	});
+
+	it('falls back to /feeds for anything that leads elsewhere', () => {
+		for (const target of ['https://evil.example/', '//evil.example', '/\t/evil.example', '/\\evil.example', '/\n/evil.example', 'feeds', '', null, 42]) {
+			expect(safeReturnTo(target, origin)).toBe('/feeds');
+		}
 	});
 });
 

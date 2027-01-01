@@ -98,19 +98,45 @@ export async function handleCallback(currentUrl: URL, codeVerifier: string, expe
 	const oidcConfig = await getOidcConfig();
 	const tokens = await client.authorizationCodeGrant(oidcConfig, currentUrl, { pkceCodeVerifier: codeVerifier, expectedState });
 
-	const claims = tokens.claims();
+	let claims: Record<string, unknown> = tokens.claims() ?? {};
+	// Some providers give the address only from their userinfo endpoint.
+	if (!claims.email && tokens.access_token && typeof claims.sub === 'string') {
+		claims = { ...claims, ...(await client.fetchUserInfo(oidcConfig, tokens.access_token, claims.sub)) };
+	}
+	const verified = claims.email_verified;
 	return {
-		email: (claims?.email as string) || '',
-		name: (claims?.name as string) || (claims?.preferred_username as string) || '',
-		emailVerified: typeof claims?.email_verified === 'boolean' ? claims.email_verified : undefined
+		email: typeof claims.email === 'string' ? claims.email : '',
+		name: [claims.name, claims.preferred_username].find((value): value is string => typeof value === 'string' && value !== '') ?? '',
+		// Absent stays unknown; anything else counts only when it says true.
+		emailVerified: verified === undefined || verified === null ? undefined : verified === true || verified === 'true'
 	};
 }
 
-// Simple signed session cookie
-export function createSessionCookie(userData: { email: string; name: string }): string {
+/** Where to go after signing in: a page of this site, whatever was asked for. */
+export function safeReturnTo(returnTo: unknown, origin: string): string {
+	const fallback = '/feeds';
+	if (typeof returnTo !== 'string' || !returnTo.startsWith('/')) return fallback;
+	try {
+		// Parsed as a browser will: "/\t/evil.example" reads as "//evil.example".
+		const target = new URL(returnTo, origin);
+		return target.origin === origin ? `${target.pathname}${target.search}` : fallback;
+	} catch {
+		return fallback;
+	}
+}
+
+// Simple signed session cookie. The signature covers the provider and client
+// too: a session does not outlive a change of provider or of sign-in mode.
+function sign(payload: string): string {
+	const settings = oidcSettings();
+	return createHmac('sha256', getSecret()).update(`${settings?.issuer}\n${settings?.clientId}\n${payload}`).digest('base64url');
+}
+
+type SessionUser = { email: string; name: string; emailVerified?: boolean };
+
+export function createSessionCookie(userData: SessionUser): string {
 	const payload = JSON.stringify({ ...userData, iat: Date.now() });
-	const signature = createHmac('sha256', getSecret()).update(payload).digest('base64url');
-	const value = `${Buffer.from(payload).toString('base64url')}.${signature}`;
+	const value = `${Buffer.from(payload).toString('base64url')}.${sign(payload)}`;
 	return `${COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${COOKIE_MAX_AGE}; Secure`;
 }
 
@@ -118,7 +144,7 @@ export function clearSessionCookie(): string {
 	return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure`;
 }
 
-export function parseSessionCookie(cookieHeader: string | null): { email: string; name: string } | null {
+export function parseSessionCookie(cookieHeader: string | null): SessionUser | null {
 	if (!cookieHeader) return null;
 
 	const match = cookieHeader.split(';').map(c => c.trim()).find(c => c.startsWith(`${COOKIE_NAME}=`));
@@ -129,7 +155,7 @@ export function parseSessionCookie(cookieHeader: string | null): { email: string
 	if (!payloadB64 || !signature) return null;
 
 	const payload = Buffer.from(payloadB64, 'base64url').toString();
-	const expectedSig = createHmac('sha256', getSecret()).update(payload).digest('base64url');
+	const expectedSig = sign(payload);
 
 	const sigBuf = Buffer.from(signature, 'base64url');
 	const expectedBuf = Buffer.from(expectedSig, 'base64url');
@@ -139,7 +165,7 @@ export function parseSessionCookie(cookieHeader: string | null): { email: string
 		const data = JSON.parse(payload);
 		// Check expiry (7 days)
 		if (Date.now() - data.iat > COOKIE_MAX_AGE * 1000) return null;
-		return { email: data.email, name: data.name };
+		return { email: data.email, name: data.name, emailVerified: data.emailVerified };
 	} catch {
 		return null;
 	}
@@ -149,7 +175,7 @@ export function parseSessionCookie(cookieHeader: string | null): { email: string
 export function signedInUser(cookieHeader: string | null): { email: string; name: string } | null {
 	if (!isOidcEnabled()) return null;
 	const user = parseSessionCookie(cookieHeader);
-	return user && isAllowedUser(user) ? user : null;
+	return user && isAllowedUser(user) ? { email: user.email, name: user.name } : null;
 }
 
 /**

@@ -1,15 +1,12 @@
 import type { RequestHandler } from './$types';
 import { redirect } from '@sveltejs/kit';
-import { handleCallback, createSessionCookie, isAllowedUser, isOidcEnabled } from '$lib/server/auth';
+import { handleCallback, createSessionCookie, isAllowedUser, isOidcEnabled, safeReturnTo } from '$lib/server/auth';
 
 /** What /auth/login left in this browser, or null. */
-function pendingLogin(raw: string | undefined): { codeVerifier: string; state: string; returnTo: string } | null {
+function pendingLogin(raw: string | undefined): { codeVerifier: string; state: string; returnTo: unknown } | null {
 	try {
 		const { codeVerifier, state, returnTo } = JSON.parse(raw ?? '');
-		if (typeof codeVerifier !== 'string' || typeof state !== 'string') return null;
-		// Only a path on this site.
-		const isLocalPath = typeof returnTo === 'string' && returnTo.startsWith('/') && !returnTo.startsWith('//') && !returnTo.includes('\\');
-		return { codeVerifier, state, returnTo: isLocalPath ? returnTo : '/feeds' };
+		return typeof codeVerifier === 'string' && typeof state === 'string' ? { codeVerifier, state, returnTo } : null;
 	} catch {
 		return null;
 	}
@@ -43,6 +40,6 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 	// Set session cookie via headers (SvelteKit cookies.set doesn't support all options)
 	return new Response(null, {
 		status: 302,
-		headers: { Location: pending.returnTo, 'Set-Cookie': createSessionCookie({ email: user.email, name: user.name }) }
+		headers: { Location: safeReturnTo(pending.returnTo, url.origin), 'Set-Cookie': createSessionCookie(user) }
 	});
 };

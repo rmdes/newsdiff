@@ -110,7 +110,7 @@ Run inside the app container (or the project directory) with `node --import tsx/
 | **Your own sign-in provider** (OpenID Connect) | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_EMAILS` | The addresses you list |
 | **One shared password** | `ADMIN_PASSWORD` | Anyone who has it (HTTP Basic auth, any username) |
 
-**Your own provider.** Works with any OpenID Connect provider (Authentik, Keycloak, Pocket ID, Google, ...). Register NewsDiff there as a confidential web client with the redirect address `<ORIGIN>/auth/callback`, and set the three `OIDC_*` values it gives you. A provider signs in anyone who has an account with it, so **nobody is an admin until you name them**: `OIDC_ALLOWED_EMAILS=ana@example.org,ben@example.org` (an address the provider marks as unverified is refused). Set it to `*` only when the provider itself already limits who can reach this app. Removing an address takes effect at the next restart, whatever session that person has. A signed-in admin sees a Sign out button in the header; sessions last 7 days. When OIDC is configured `ADMIN_PASSWORD` is ignored.
+**Your own provider.** Works with any OpenID Connect provider (Authentik, Keycloak, Pocket ID, Google, ...). Register NewsDiff there as a confidential web client with the redirect address `<ORIGIN>/auth/callback`, and set the three `OIDC_*` values it gives you. A provider signs in anyone who has an account with it, so **nobody is an admin until you name them**: `OIDC_ALLOWED_EMAILS=ana@example.org,ben@example.org` (an address the provider marks as unverified is refused; one it says nothing about is accepted, so do not list addresses for a provider that lets its users set any address they like without checking it). Set it to `*` only when the provider itself already limits who can reach this app. Removing an address takes effect at the next restart, whatever session that person has. A signed-in admin sees a Sign out button in the header; sessions last 7 days. When OIDC is configured `ADMIN_PASSWORD` is ignored.
 
 **Shared password.** Set `ADMIN_PASSWORD` and log in with any username and that password. Serve the app over HTTPS so it is not sent in clear text. A browser keeps sending it until it is closed: there is no sign-out.
 
@@ -127,14 +127,14 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-386 tests across 17 test files covering all core services:
+390 tests across 17 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
 | `differ` | 202 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
 | `extractor` | 34 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
 | `websub` | 21 | Subscription params, push signature verification, lease renewal |
-| `auth` | 21 | Session cookies, HMAC signing, tampering, expiry, OIDC (Cloudron or own provider, allowed addresses) and admin-password access |
+| `auth` | 25 | Session cookies, HMAC signing, tampering, expiry, OIDC (Cloudron or own provider, allowed addresses) and admin-password access |
 | `feed-parser` | 10 | RSS, Atom, JSON Feed parsing, hub discovery (WebSub) |
 | `atom-builder` | 7 | XML generation, escaping, self links |
 | `bluesky` | 5 | Post construction, config check, character limits |
