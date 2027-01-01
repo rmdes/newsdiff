@@ -873,6 +873,24 @@ describe('live blogs — entries that moved to an older page', () => {
 			expect(shown(oldText, newText, [e('a', A), e('m', M), e('h', `${headline} and more`)], [e('n', N), e('a', A), e('m', M)])).toBe(true);
 		});
 
+		it('a list that names the latest entries only: an older entry reworded, or cut, while still on the page', () => {
+			const B = 'Entry B: the bridge will remain closed until further notice.';
+			const lists = [[e('a', A), e('b', B)], [e('n', N), e('a', A)]] as const;
+			expect(shown([A, B, C].join('\n\n'), [N, A, 'Entry B: the bridge will reopen on Wednesday morning.', C].join('\n\n'), [...lists[0]], [...lists[1]])).toBe(true);
+			expect(shown([A, B, C].join('\n\n'), [N, A, B].join('\n\n'), [...lists[0]], [...lists[1]])).toBe(true);
+		});
+
+		it('a sign-off two entries end with, cut from the one that stayed', () => {
+			const signOff = 'We will bring you more on this story as soon as we have it.';
+			expect(shown([A, signOff, C, signOff].join('\n\n'), [N, A].join('\n\n'), [e('a', A), e('c', `${C} ${signOff}`)], [e('n', N), e('a', A)])).toBe(true);
+		});
+
+		it('the oldest entry given a new date and reworded in place', () => {
+			const B = 'Entry B: the bridge will remain closed until further notice.';
+			const B2 = 'Entry B: the bridge will reopen on Wednesday morning.';
+			expect(shown([A, B].join('\n\n'), [N, A, B2].join('\n\n'), [e('a', A), e('b', B)], [e('n', N), e('a', A), e('b2', B2)])).toBe(true);
+		});
+
 		it('entries still listed that mostly cannot be found on the page', () => {
 			const oldText = [A, M, C].join('\n\n');
 			const newText = [N, A, M].join('\n\n');

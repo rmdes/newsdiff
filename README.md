@@ -117,11 +117,11 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-394 tests across 17 test files covering all core services:
+397 tests across 17 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
-| `differ` | 214 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
+| `differ` | 217 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
 | `extractor` | 33 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
 | `websub` | 21 | Subscription params, push signature verification, lease renewal |
 | `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
@@ -168,7 +168,7 @@ A page is treated as a live blog when it declares itself one (`LiveBlogPosting` 
 
 - New entries, and timers ticking on older ones, are growth: recorded, not shown, not posted.
 - A published entry reworded, extended, cut or removed is an edit.
-- A live blog shows its latest entries only. When the oldest move to an older page, that is not a removal — provided the page says which entries it holds (`liveBlogUpdate` in its metadata, newest first) and the entries still listed are found in the text above the ones that left. In every other case the page is judged on its text alone, and entries leaving it are shown as removed.
+- A live blog shows its latest entries only. When the oldest move to an older page, that is not a removal — provided the page says which entries it holds (`liveBlogUpdate` in its metadata, newest first) the entries still listed are found in the text above the ones that left, everything below is gone from the page, and nothing new appears below. In every other case the page is judged on its text alone, and entries leaving it are shown as removed.
 
 ### Sitemap import
 

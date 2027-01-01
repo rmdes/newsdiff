@@ -47,6 +47,7 @@ describe('liveEntriesOf', () => {
 	it('never throws on a bad character reference, and keeps nothing the database would refuse', () => {
 		const [only] = liveEntriesOf(page([{ '@id': 'a', headline: 'Bad &#99999999; ref &#0; here', articleBody: 'x'.repeat(590) + '😀😀😀😀😀😀' }]));
 		expect(only.text).toContain('&#99999999;');
+		expect(liveEntriesOf(page([{ '@id': 'a', articleBody: 'It&#x27;s &#X2019; here' }]))[0].text).toBe('It\'s \u2019 here');
 		expect(only.text).not.toContain('\0');
 		expect(only.text.isWellFormed()).toBe(true);
 	});

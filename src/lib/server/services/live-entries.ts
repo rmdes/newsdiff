@@ -24,7 +24,10 @@ const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"'
 /** Some outlets escape the text inside their metadata a second time. */
 const decodeEntities = (text: string) =>
 	text
-		.replace(/&#(\d+);/g, (whole, code: string) => (Number(code) > 0 && Number(code) <= 0x10ffff ? String.fromCodePoint(Number(code)) : whole))
+		.replace(/&#(x[0-9a-f]+|\d+);/gi, (whole, code: string) => {
+			const point = Number(code[0].toLowerCase() === 'x' ? `0${code}` : code);
+			return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : whole;
+		})
 		.replace(/&([a-z]+);/g, (whole, name: string) => ENTITIES[name] ?? whole);
 
 /** Half of a character pair, or a NUL: the database refuses both in stored text. */

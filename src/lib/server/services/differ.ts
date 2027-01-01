@@ -410,15 +410,27 @@ export function isPureAddition(oldText: string, newText: string, window: { moved
 	const newLines = lines(newText);
 	const asLine = (entry: LiveEntry) => lines(entry.text).join(' ');
 	const movedOutFrom = window.movedOut.length ? startOfMovedOut(oldLines, asLine(window.movedOut[0]), window.stayed.map(asLine)) : -1;
+	const matched = new Set<number>();
 	let at = 0;
-	return oldLines.every((line, index) => {
+	let keptUntil = 0; // in the new page, just past the last line of what stayed
+	const isGrowth = oldLines.every((line, index) => {
 		const found = newLines.indexOf(line, at);
 		// A live blog shows its latest entries only. From where the first entry
 		// that moved to an older page begins, a missing line is not a removal.
-		if (found < 0) return movedOutFrom >= 0 && index >= movedOutFrom;
+		const isBelow = movedOutFrom >= 0 && index >= movedOutFrom;
+		if (found < 0) return isBelow;
+		// ...but what left the page is gone from it: a full line still there
+		// means the entries below are still shown, and their lines were cut.
+		if (isBelow && line.length >= ENTRY_ANCHOR_MIN_LENGTH) return false;
+		matched.add(found);
 		at = found + 1;
+		if (!isBelow) keptUntil = at;
 		return true;
 	});
+	// New entries arrive above those that stayed. New text below them, while
+	// lines went missing, is an entry reworded in place.
+	const hasNewBelow = movedOutFrom >= 0 && newLines.some((_, index) => index >= keptUntil && !matched.has(index));
+	return isGrowth && !hasNewBelow;
 }
 
 const ENTRY_PROBE_LENGTH = 80;
@@ -441,14 +453,17 @@ function startOfMovedOut(pageLines: string[], entryText: string, stayedTexts: st
 	const isOfEntry = (line: string) => isIn(entryText, line) && !isOfStayed(line);
 	const lastLineOf = (text: string) => pageLines.findLastIndex((line) => line.length >= ENTRY_ANCHOR_MIN_LENGTH && isIn(text, line));
 
+	// A line the page holds again further down (a sign-off) may be the copy of
+	// the entry above. One held again further up is a headline among the key events.
+	const isRepeatedBelow = (index: number) => pageLines.indexOf(pageLines[index], index + 1) >= 0;
 	let start = pageLines.findLastIndex((line) => line.length >= ENTRY_ANCHOR_MIN_LENGTH && isOfEntry(line));
 	if (start < 0) return -1;
-	while (start > 0 && isOfEntry(pageLines[start - 1])) start--;
+	while (start > 0 && isOfEntry(pageLines[start - 1]) && !isRepeatedBelow(start - 1)) start--;
 	// A line the page adds inside the entry ("published at 13:02") stops the
 	// walk short of the headline: the line the entry's text opens with is its start.
 	for (let back = 1; back <= ENTRY_HEAD_LOOKBACK && start - back >= 0; back++) {
 		const line = pageLines[start - back];
-		if (isOfStayed(line)) break;
+		if (isOfStayed(line) || isRepeatedBelow(start - back)) break;
 		if (line.length >= ENTRY_HEAD_MIN_LENGTH && entryText.startsWith(line.slice(0, ENTRY_PROBE_LENGTH))) {
 			start -= back;
 			break;
