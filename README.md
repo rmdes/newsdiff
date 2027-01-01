@@ -25,7 +25,7 @@ Draws inspiration from [newsdiffs](https://github.com/danielsci/newsdiffs), [dif
 - Keeps watching after the feed moves on — articles are re-checked for 30 days after they are first seen, tapering from every 3 hours to every 3 days (`ARTICLE_RECHECK_DAYS`, `0` disables)
 - Sitemap import — seed baseline versions for an entire site so future edits are detected
 - Rate-limited syndication (configurable, default: 1 post per 5 minutes)
-- Protected feed management, bot profile editor, and sitemap importer (OIDC on Cloudron, admin password elsewhere)
+- Protected feed management, bot profile editor, and sitemap importer (OIDC on Cloudron or with your own provider, or an admin password)
 
 ## Tech Stack
 
@@ -102,7 +102,17 @@ Run inside the app container (or the project directory) with `node --import tsx/
 
 ### Admin access
 
-`/feeds` (including the sitemap importer) and `/bot/profile` are admin pages. Outside Cloudron they are protected by HTTP Basic auth: set `ADMIN_PASSWORD` and log in with any username and that password. **Without `ADMIN_PASSWORD` the admin pages are disabled** (they answer 403) rather than left open. Serve the app over HTTPS so the password is not sent in clear text. On Cloudron, OIDC is used instead and `ADMIN_PASSWORD` is ignored.
+`/feeds` (including the sitemap importer) and `/bot/profile` are admin pages. Everything else is public. There are three ways to protect them; with none configured **the admin pages are disabled** (they answer 403) rather than left open.
+
+| | Set | Who gets in |
+|---|---|---|
+| **Cloudron** | nothing: the oidc addon provides it | Whoever Cloudron lets into the app |
+| **Your own sign-in provider** (OpenID Connect) | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_EMAILS` | The addresses you list |
+| **One shared password** | `ADMIN_PASSWORD` | Anyone who has it (HTTP Basic auth, any username) |
+
+**Your own provider.** Works with any OpenID Connect provider (Authentik, Keycloak, Pocket ID, Google, ...). Register NewsDiff there as a confidential web client with the redirect address `<ORIGIN>/auth/callback`, and set the three `OIDC_*` values it gives you. A provider signs in anyone who has an account with it, so **nobody is an admin until you name them**: `OIDC_ALLOWED_EMAILS=ana@example.org,ben@example.org` (an address the provider marks as unverified is refused). Set it to `*` only when the provider itself already limits who can reach this app. Removing an address takes effect at the next restart, whatever session that person has. A signed-in admin sees a Sign out button in the header; sessions last 7 days. When OIDC is configured `ADMIN_PASSWORD` is ignored.
+
+**Shared password.** Set `ADMIN_PASSWORD` and log in with any username and that password. Serve the app over HTTPS so it is not sent in clear text. A browser keeps sending it until it is closed: there is no sign-out.
 
 Wrong passwords are throttled per client address (10 a minute; once exceeded, even the right password is refused until the minute is up). Behind a reverse proxy the app only sees the proxy's address unless you set `ADDRESS_HEADER=X-Forwarded-For` and `XFF_DEPTH` (the number of trusted proxies in front of the app); without them all visitors share one bucket, so someone guessing passwords can lock you out for as long as they keep trying.
 
@@ -117,14 +127,14 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-378 tests across 17 test files covering all core services:
+386 tests across 17 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
 | `differ` | 202 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
 | `extractor` | 34 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
 | `websub` | 21 | Subscription params, push signature verification, lease renewal |
-| `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
+| `auth` | 21 | Session cookies, HMAC signing, tampering, expiry, OIDC (Cloudron or own provider, allowed addresses) and admin-password access |
 | `feed-parser` | 10 | RSS, Atom, JSON Feed parsing, hub discovery (WebSub) |
 | `atom-builder` | 7 | XML generation, escaping, self links |
 | `bluesky` | 5 | Post construction, config check, character limits |
