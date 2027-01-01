@@ -117,12 +117,12 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-364 tests across 15 test files covering all core services:
+369 tests across 16 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
 | `differ` | 201 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
-| `extractor` | 38 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
+| `extractor` | 41 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
 | `websub` | 21 | Subscription params, push signature verification, lease renewal |
 | `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
 | `feed-parser` | 10 | RSS, Atom, JSON Feed parsing, hub discovery (WebSub) |
@@ -136,6 +136,7 @@ npm run migrate # Run DB migrations
 | `furniture` | 16 | Page furniture shared across a feed's articles is not an edit |
 | `time-marks` | 22 | A stamp the page marks with `<time datetime>` is noise only while its moment is unchanged |
 | `startup` | 4 | Every active feed's polling schedule is registered, even when one fails; a feed that stopped being polled is flagged |
+| `sitemap` | 2 | Pages of a paginated archive are left out of a sitemap import |
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.
 
@@ -170,6 +171,8 @@ To detect edits on articles published before NewsDiff was set up, import a sitem
 4. Click "Start import" — progress is shown on the page
 
 The import stores version 1 for each URL without creating any diffs or social posts. Future edits detected by the feed poller will diff against this baseline.
+
+A sitemap lists every page of a site, not only its articles. Pages of a paginated archive (`/blog/page/4/`, `?page=3`) and archive pages marked up as a feed of posts are left out. Other pages that are not articles (an about page, a statistics page) are imported like any article: every page imported is re-checked for 30 days, and a change on one is recorded, and posted if the feed syndicates. Prefer a sitemap that holds only posts when the site offers one.
 
 ### WebSub
 

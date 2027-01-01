@@ -40,6 +40,10 @@ export function detectLiveBlog(html: string, url: string): boolean {
 const REFERENCE_PROPERTIES = ['bookmark-of', 'repost-of', 'in-reply-to', 'like-of'] as const;
 
 const MIN_LISTING_ENTRIES = 3;
+const PAGE_CHROME = 'script, style, noscript, template, nav, header, footer, aside, [role=navigation], [role=banner], [role=contentinfo], [role=complementary]';
+// ponytail: a fixed share; an unmarked article shorter than a quarter of the
+// related posts listed under it would be taken for a listing.
+const MIN_LISTED_SHARE = 0.8;
 const POST_IN_FEED = '.h-feed .h-entry, .hfeed .hentry';
 
 /**
@@ -52,13 +56,16 @@ function isMostlyListedPosts(html: string): boolean {
 	const dom = new JSDOM(html);
 	try {
 		const body = dom.window.document.body;
-		for (const element of body.querySelectorAll('script, style, noscript, template')) element.remove();
+		// Site navigation, header and footer are on every page and can outweigh a
+		// page of short posts: only the rest is measured. A feed of related posts
+		// in a sidebar goes with them, which is the point.
+		for (const element of body.querySelectorAll(PAGE_CHROME)) element.remove();
 		const length = (element: Element) => (element.textContent ?? '').replace(/\s+/g, ' ').trim().length;
 		const posts = Array.from<Element>(body.querySelectorAll(POST_IN_FEED))
 			.filter((post) => !post.parentElement?.closest('.h-entry, .hentry'))
 			.map(length);
 		const listed = posts.reduce((sum, size) => sum + size, 0);
-		return listed > length(body) / 2 && Math.max(0, ...posts) < listed / 2;
+		return listed > length(body) * MIN_LISTED_SHARE && Math.max(0, ...posts) < listed / 2;
 	} finally {
 		dom.window.close();
 	}

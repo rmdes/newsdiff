@@ -4,6 +4,7 @@ import { db } from '$lib/server/db';
 import { feeds, articles, versions } from '$lib/server/db/schema';
 import { eq, desc } from 'drizzle-orm';
 import { extractArticle, computeHash } from '$lib/server/services/extractor';
+import { isPaginationUrl } from '$lib/server/services/sitemap';
 
 const USER_AGENT = 'NewsDiff/0.1 (+https://github.com/rmdes/newsdiff; sitemap importer)';
 
@@ -133,6 +134,9 @@ function parseSitemap(xml: string): string[] {
  * Returns 'stored' if new version created, 'skipped' if already exists.
  */
 async function importUrl(url: string, feedId: number): Promise<'stored' | 'skipped'> {
+	// A page of a paginated archive is not an article: never fetched, never tracked.
+	if (isPaginationUrl(url)) return 'skipped';
+
 	// Check if article already has versions
 	const [existing] = await db
 		.select()

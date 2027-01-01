@@ -271,6 +271,14 @@ describe('extractArticle — archive pages marked up as a feed', () => {
 		expect(await extractArticle(html, 'https://blog.example/notes/page/85/')).toBeNull();
 	});
 
+	it('does not let a long site header and footer make an archive of short posts look like an article', async () => {
+		const chrome = 'Home Notes Articles Bookmarks Likes Replies Photos About Now Uses Blogroll Search Subscribe. '.repeat(12);
+		const html = `<html><body><header><nav>${chrome}</nav></header>
+			<main class="h-feed"><h1 class="p-name">All notes</h1>${[1, 2, 3, 4, 5].map(entry).join('')}</main>
+			<footer>${chrome}</footer></body></html>`;
+		expect(await extractArticle(html, 'https://blog.example/notes/page/84/')).toBeNull();
+	});
+
 	it('still reads an old WordPress article whose whole page is wrapped in "hfeed"', async () => {
 		const html = `<html><head><title>Report</title></head><body><div id="page" class="hfeed site">
 			<article class="hentry"><h1 class="entry-title">Report</h1><div class="entry-content"><p>${prose}</p><p>${prose}</p></div></article>
@@ -281,6 +289,18 @@ describe('extractArticle — archive pages marked up as a feed', () => {
 	it('still reads an unmarked article beside a feed of latest posts', async () => {
 		const html = `<html><head><title>Report</title></head><body><article><h1>Report</h1><p>${prose}</p><p>${prose}</p></article>
 			<aside class="h-feed">${[1, 2, 3, 4].map(entry).join('')}</aside></body></html>`;
+		expect((await extractArticle(html, 'https://news.example/report'))?.content).toContain('ordinary article prose');
+	});
+
+	it('still reads an unmarked article above a feed of related posts, whatever the footer holds', async () => {
+		const html = `<html><head><title>Report</title></head><body><main><h1>Report</h1><p>${prose}</p>
+			<div class="h-feed">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(entry).join('')}</div></main><footer>${prose}${prose}</footer></body></html>`;
+		expect((await extractArticle(html, 'https://news.example/report'))?.content).toContain('ordinary article prose');
+	});
+
+	it('still reads an article on a page wrapped in one form', async () => {
+		const html = `<html><head><title>Report</title></head><body><form><main><h1>Report</h1><p>${prose}</p><p>${prose}</p></main></form>
+			<div class="h-feed">${[1, 2, 3].map(entry).join('')}</div></body></html>`;
 		expect((await extractArticle(html, 'https://news.example/report'))?.content).toContain('ordinary article prose');
 	});
 
