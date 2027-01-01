@@ -117,12 +117,12 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-371 tests across 16 test files covering all core services:
+378 tests across 17 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
 | `differ` | 202 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
-| `extractor` | 33 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
+| `extractor` | 34 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
 | `websub` | 21 | Subscription params, push signature verification, lease renewal |
 | `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
 | `feed-parser` | 10 | RSS, Atom, JSON Feed parsing, hub discovery (WebSub) |
@@ -137,6 +137,7 @@ npm run migrate # Run DB migrations
 | `time-marks` | 22 | A stamp the page marks with `<time datetime>` is noise only while its moment is unchanged |
 | `startup` | 4 | Every active feed's polling schedule is registered, even when one fails; a feed that stopped being polled is flagged |
 | `sitemap` | 11 | Sitemap and sitemap index parsing, page dates, grouping pages by the shape of their address |
+| `live-entries` | 6 | The entries a live blog declares on its page |
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.
 
@@ -160,6 +161,14 @@ SvelteKit (:3000) ─┐
                     ├─ nginx (:8000, public)
 Botkit (:8001) ────┘
 ```
+
+### Live blogs
+
+A page is treated as a live blog when it declares itself one (`LiveBlogPosting` metadata) or has a `/live/` path. Such a page is recorded at most every 30 minutes, and what is shown as an edit is what changed in entries already published:
+
+- New entries, and timers ticking on older ones, are growth: recorded, not shown, not posted.
+- A published entry reworded, extended, cut or removed is an edit.
+- A live blog shows its latest entries only. When the oldest move to an older page, the text cannot tell that from a removal, so it is shown as one. Each version keeps the list of entries the page declares (`liveBlogUpdate` in its metadata), so that such a change can be told apart later.
 
 ### Sitemap import
 

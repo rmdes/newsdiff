@@ -131,6 +131,7 @@ export async function processArticle(
 			contentHash,
 			timeMarks: extracted.timeMarks,
 			navLines: extracted.navLines,
+			liveEntries: extracted.liveEntries.length ? extracted.liveEntries : null,
 			versionNumber
 		})
 		.onConflictDoNothing({ target: [versions.articleId, versions.versionNumber] })

@@ -1,4 +1,5 @@
-import { pgTable, serial, text, integer, boolean, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { pgTable, serial, text, integer, boolean, timestamp, uniqueIndex, jsonb } from 'drizzle-orm/pg-core';
+import type { LiveEntry } from '../services/live-entries';
 import { relations } from 'drizzle-orm';
 
 export const feeds = pgTable('feeds', {
@@ -47,6 +48,8 @@ export const versions = pgTable('versions', {
 	timeMarks: text('time_marks').array(),
 	/** Lines that were link text on the page at this fetch. Null on older versions. */
 	navLines: text('nav_lines').array(),
+	/** The entries a live blog declared on its page, in page order (see services/live-entries). */
+	liveEntries: jsonb('live_entries').$type<LiveEntry[]>(),
 	versionNumber: integer('version_number').notNull(),
 	archiveUrl: text('archive_url'),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
