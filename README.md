@@ -117,11 +117,11 @@ npm run migrate # Run DB migrations
 
 ### Test coverage
 
-385 tests across 17 test files covering all core services:
+394 tests across 17 test files covering all core services:
 
 | Module | Tests | What's covered |
 |--------|-------|----------------|
-| `differ` | 209 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
+| `differ` | 214 | Word-level diffing, boring detection (timestamps vs real numeric edits), title noise, live-blog appends |
 | `extractor` | 33 | Content extraction (microformats2/Defuddle/Readability), live-blog detection, feed-listing rejection |
 | `websub` | 21 | Subscription params, push signature verification, lease renewal |
 | `auth` | 13 | Session cookies, HMAC signing, tampering, expiry, OIDC and admin-password access |
@@ -137,7 +137,7 @@ npm run migrate # Run DB migrations
 | `time-marks` | 22 | A stamp the page marks with `<time datetime>` is noise only while its moment is unchanged |
 | `startup` | 4 | Every active feed's polling schedule is registered, even when one fails; a feed that stopped being polled is flagged |
 | `sitemap` | 11 | Sitemap and sitemap index parsing, page dates, grouping pages by the shape of their address |
-| `live-entries` | 7 | The entries a live blog declares on its page; which of them moved to an older page |
+| `live-entries` | 11 | The entries a live blog declares on its page; which of them moved to an older page |
 
 Workers (feed-poller, syndicator) and the AP bot require Redis/Postgres connections and are covered by integration testing against the live deployment.
 
@@ -168,7 +168,7 @@ A page is treated as a live blog when it declares itself one (`LiveBlogPosting` 
 
 - New entries, and timers ticking on older ones, are growth: recorded, not shown, not posted.
 - A published entry reworded, extended, cut or removed is an edit.
-- A live blog shows its latest entries only. When the oldest move to an older page, that is not a removal — provided the page says which entries it holds (`liveBlogUpdate` in its metadata). A page that does not say is judged on its text alone, and entries leaving it are shown as removed.
+- A live blog shows its latest entries only. When the oldest move to an older page, that is not a removal — provided the page says which entries it holds (`liveBlogUpdate` in its metadata, newest first) and the entries still listed are found in the text above the ones that left. In every other case the page is judged on its text alone, and entries leaving it are shown as removed.
 
 ### Sitemap import
 

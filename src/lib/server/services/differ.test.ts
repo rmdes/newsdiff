@@ -836,4 +836,53 @@ describe('live blogs — entries that moved to an older page', () => {
 	it('shows a key event dropped from the list at the top, even when its entry left the page', () => {
 		expect(judge(slid.replace('5h ago\n\nOpening summary\n\n', ''), [entries.e4, entries.e3, entries.e2])).toBe(false);
 	});
+
+	describe('cases that must stay shown', () => {
+		const long = (label: string) => `${label}: a sentence long enough to be found again on the page.`;
+		const A = long('Entry A'), M = long('Entry M'), C = long('Entry C'), N = long('Entry N');
+		const e = (key: string, text: string) => ({ key, text });
+		const shown = (oldText: string, newText: string, oldList: { key: string; text: string }[], newList: { key: string; text: string }[]) =>
+			evaluateChange('T', oldText, 'T', newText, { isLiveBlog: true, liveEntries: { old: oldList, new: newList } }).isBoring === false;
+
+		it('a page kept oldest first, whose list is newest first: an edit below the entry that left', () => {
+			const oldText = [C, A, 'Nobody was hurt, police said.'].join('\n\n');
+			const newText = [A, 'Three people were hurt, police said.', N].join('\n\n');
+			const m = e('m', 'Nobody was hurt, police said.');
+			expect(shown(oldText, newText, [m, e('a', A), e('c', C)], [e('n', N), e('m2', 'x'), e('a', A)])).toBe(true);
+			expect(shown(oldText, newText, [m, e('a', A), e('c', C)], [e('n', N), m, e('a', A)])).toBe(true);
+		});
+
+		it('a sentence two entries share, removed from the one that stayed', () => {
+			const shared = 'The ministry declined to comment on the report.';
+			const oldText = [A, shared, C, shared].join('\n\n');
+			const newText = [N, A].join('\n\n');
+			expect(shown(oldText, newText, [e('a', `${A} ${shared}`), e('c', `${C} ${shared}`)], [e('n', N), e('a', `${A} ${shared}`)])).toBe(true);
+		});
+
+		it('a line removed between a heading and the entry that left, when that entry’s text opens with the heading', () => {
+			const oldText = ['What we know', 'Forty people were arrested overnight in the capital.', 'Timeline', C].join('\n\n');
+			const newText = [N, 'What we know'].join('\n\n');
+			const a = e('a', 'Forty people were arrested overnight in the capital.');
+			expect(shown(oldText, newText, [a, e('c', `What we know ${C}`)], [e('n', N), a])).toBe(true);
+		});
+
+		it('an entry removed from the page while a listed entry that was never on the page leaves the list', () => {
+			const headline = 'Ceasefire announced after a night of talks in Geneva';
+			const oldText = [headline, A, M].join('\n\n');
+			const newText = [N, headline, A].join('\n\n');
+			expect(shown(oldText, newText, [e('a', A), e('m', M), e('h', `${headline} and more`)], [e('n', N), e('a', A), e('m', M)])).toBe(true);
+		});
+
+		it('entries still listed that mostly cannot be found on the page', () => {
+			const oldText = [A, M, C].join('\n\n');
+			const newText = [N, A, M].join('\n\n');
+			const unseen = (key: string) => e(key, `Text the page never shows anywhere at all, not once (${key}).`);
+			expect(shown(oldText, newText, [e('a', A), unseen('m'), unseen('p'), e('c', C)], [e('n', N), e('a', A), unseen('m'), unseen('p')])).toBe(true);
+			// The same change is growth once the entries still listed are found above the one that left.
+			expect(shown(oldText, newText, [e('a', A), e('m', M), e('c', C)], [e('n', N), e('a', A), e('m', M)])).toBe(false);
+			// One entry with nothing to find (a picture) among several does not prevent it.
+			expect(shown(oldText, newText, [e('a', A), e('m', M), unseen('p'), e('c', C)], [e('n', N), e('a', A), e('m', M), unseen('p')])).toBe(false);
+		});
+	});
 });
+

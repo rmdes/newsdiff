@@ -24,39 +24,62 @@ describe('liveEntriesOf', () => {
 		expect(only.text).toHaveLength(600);
 	});
 
-	it('keys entries by date and headline when they share the blog’s address or have none', () => {
+	it('keys entries by their date when they share the blog’s address or have none, so a headline edit keeps the key', () => {
 		const shared = page([
 			{ url: 'https://n.example/live', datePublished: '2026-12-31T10:00:00Z', headline: 'B' },
 			{ url: 'https://n.example/live', datePublished: '2026-12-31T09:00:00Z', headline: 'A' }
 		]);
-		expect(liveEntriesOf(shared).map((e) => e.key)).toEqual(['2026-12-31T10:00:00Z|B', '2026-12-31T09:00:00Z|A']);
-		expect(liveEntriesOf(page([{ datePublished: '2026-12-31T10:00:00Z', articleBody: '&quot;Insieme&quot; &#39;ora&#39;' }]))).toEqual([{ key: '2026-12-31T10:00:00Z|', text: '"Insieme" \'ora\'' }]);
+		expect(liveEntriesOf(shared).map((e) => e.key)).toEqual(['2026-12-31T10:00:00Z', '2026-12-31T09:00:00Z']);
+		expect(liveEntriesOf(page([{ datePublished: '2026-12-31T10:00:00Z', articleBody: '&quot;Insieme&quot; &#39;ora&#39;' }]))).toEqual([{ key: '2026-12-31T10:00:00Z', text: '"Insieme" \'ora\'' }]);
 	});
 
 	it('gives no list when entries cannot be told apart, when there is none, or when the metadata is broken', () => {
 		expect(liveEntriesOf(page([{ articleBody: 'one' }, { articleBody: 'two' }]))).toEqual([]);
+		expect(liveEntriesOf(page([{ datePublished: '2026-12-31', articleBody: 'one' }, { datePublished: '2026-12-31', articleBody: 'two' }]))).toEqual([]);
 		expect(liveEntriesOf('<html><script type="application/ld+json">{"@type":"NewsArticle"}</script></html>')).toEqual([]);
 		expect(liveEntriesOf('<html><script type="application/ld+json">{"liveBlogUpdate": [</script></html>')).toEqual([]);
+	});
+
+	it('gives no list rather than a list cut short', () => {
+		expect(liveEntriesOf(page(Array.from({ length: 301 }, (_, i) => ({ '@id': `e${i}`, articleBody: 'x' }))))).toEqual([]);
+	});
+
+	it('never throws on a bad character reference, and keeps nothing the database would refuse', () => {
+		const [only] = liveEntriesOf(page([{ '@id': 'a', headline: 'Bad &#99999999; ref &#0; here', articleBody: 'x'.repeat(590) + '😀😀😀😀😀😀' }]));
+		expect(only.text).toContain('&#99999999;');
+		expect(only.text).not.toContain('\0');
+		expect(only.text.isWellFormed()).toBe(true);
 	});
 });
 
 describe('entriesMovedOut', () => {
 	const old = ['e5', 'e4', 'e3', 'e2', 'e1'].map(entry);
+	const keys = (next: string[]) => entriesMovedOut(old, next.map(entry)).movedOut.map((e) => e.key);
 
-	it('names the oldest entries that left as new ones arrived', () => {
-		expect(entriesMovedOut(old, ['e7', 'e6', 'e5', 'e4', 'e3'].map(entry)).map((e) => e.key)).toEqual(['e2', 'e1']);
+	it('names the oldest entries that left as new ones arrived, and those that stayed', () => {
+		const result = entriesMovedOut(old, ['e7', 'e6', 'e5', 'e4', 'e3'].map(entry));
+		expect(result.movedOut.map((e) => e.key)).toEqual(['e2', 'e1']);
+		expect(result.stayed.map((e) => e.key)).toEqual(['e5', 'e4', 'e3']);
 	});
 
 	it('names none when an entry was removed from the middle of the page', () => {
-		expect(entriesMovedOut(old, ['e6', 'e5', 'e4', 'e2', 'e1'].map(entry))).toEqual([]);
-		expect(entriesMovedOut(old, ['e6', 'e5', 'e3', 'e1'].map(entry))).toEqual([]);
+		expect(keys(['e6', 'e5', 'e4', 'e2', 'e1'])).toEqual([]);
+		expect(keys(['e6', 'e5', 'e3', 'e1'])).toEqual([]);
 	});
 
 	it('names none when the page did not grow, when nothing stayed, or when a list is missing', () => {
-		expect(entriesMovedOut(old, ['e5', 'e4', 'e3'].map(entry))).toEqual([]);
-		expect(entriesMovedOut(old, ['e9', 'e8'].map(entry))).toEqual([]);
-		expect(entriesMovedOut(old, ['e6', ...old.map((e) => e.key)].map(entry))).toEqual([]);
-		expect(entriesMovedOut(null, old)).toEqual([]);
-		expect(entriesMovedOut(old, [])).toEqual([]);
+		expect(keys(['e5', 'e4', 'e3'])).toEqual([]);
+		expect(keys(['e9', 'e8'])).toEqual([]);
+		expect(keys(['e6', 'e5', 'e4', 'e3', 'e2', 'e1'])).toEqual([]);
+		expect(entriesMovedOut(null, old).movedOut).toEqual([]);
+		expect(entriesMovedOut(old, []).movedOut).toEqual([]);
+	});
+
+	it('names none for a list kept oldest first, where the last entry is the newest and its loss a retraction', () => {
+		expect(entriesMovedOut(['c', 'a', 'x'].map(entry), ['c', 'a', 'n'].map(entry)).movedOut).toEqual([]);
+	});
+
+	it('names none when the entries that stayed changed order', () => {
+		expect(keys(['e6', 'e4', 'e5', 'e3'])).toEqual([]);
 	});
 });

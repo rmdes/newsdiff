@@ -10,7 +10,7 @@
  */
 
 export interface LiveEntry {
-	/** What names the entry on its page: its address or id, else its date and headline. */
+	/** What names the entry on its page: its address or id, else its date. */
 	key: string;
 	/** Headline and start of the body, to find the entry in the page text. */
 	text: string;
@@ -24,10 +24,14 @@ const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"'
 /** Some outlets escape the text inside their metadata a second time. */
 const decodeEntities = (text: string) =>
 	text
-		.replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+		.replace(/&#(\d+);/g, (whole, code: string) => (Number(code) > 0 && Number(code) <= 0x10ffff ? String.fromCodePoint(Number(code)) : whole))
 		.replace(/&([a-z]+);/g, (whole, name: string) => ENTITIES[name] ?? whole);
 
-const asText = (value: unknown) => (typeof value === 'string' ? decodeEntities(value).replace(/\s+/g, ' ').trim() : '');
+/** Half of a character pair, or a NUL: the database refuses both in stored text. */
+const UNSTORABLE = /\0|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+const storable = (text: string) => text.replace(UNSTORABLE, '');
+
+const asText = (value: unknown) => (typeof value === 'string' ? storable(decodeEntities(value)).replace(/\s+/g, ' ').trim() : '');
 
 /** Every liveBlogUpdate list in a parsed JSON-LD value, wherever it sits. */
 function updatesIn(value: unknown, depth = 0): unknown[] {
@@ -52,10 +56,14 @@ export function liveEntriesOf(html: string): LiveEntry[] {
 		}
 	}
 
-	const entries = updates.slice(0, MAX_ENTRIES).map((update) => ({
+	// A list cut short would say an entry left the page when it only left the cut.
+	if (updates.length > MAX_ENTRIES) return [];
+
+	const entries = updates.map((update) => ({
 		id: asText(update.url) || asText(update['@id']),
-		fallback: `${asText(update.datePublished)}|${asText(update.headline)}`,
-		text: `${asText(update.headline)} ${asText(update.articleBody)}`.trim().slice(0, ENTRY_TEXT_LENGTH)
+		// The date alone: a headline can be edited, and the entry must keep its name.
+		fallback: asText(update.datePublished),
+		text: storable(`${asText(update.headline)} ${asText(update.articleBody)}`.trim().slice(0, ENTRY_TEXT_LENGTH))
 	}));
 	// An address shared by every entry (the blog's own) names none of them.
 	const hasOwnIds = entries.every((entry) => entry.id) && new Set(entries.map((entry) => entry.id)).size === entries.length;
@@ -65,18 +73,27 @@ export function liveEntriesOf(html: string): LiveEntry[] {
 }
 
 /**
- * The entries of the old page that moved to an older page: gone from the new
- * list, all of them after (older than) every entry still shown, while new
- * entries arrived. Empty when the lists do not show exactly that.
+ * The entries of the old page that moved to an older page, and those that
+ * stayed. Only when the two lists show exactly that: both newest first, a new
+ * entry on top, the entries that stayed in the same order, and those that left
+ * all older than every one that stayed. Otherwise nothing moved out, as far as
+ * the lists can tell.
  */
-export function entriesMovedOut(oldEntries: readonly LiveEntry[] | null | undefined, newEntries: readonly LiveEntry[] | null | undefined): LiveEntry[] {
-	if (!oldEntries?.length || !newEntries?.length) return [];
+export function entriesMovedOut(
+	oldEntries: readonly LiveEntry[] | null | undefined,
+	newEntries: readonly LiveEntry[] | null | undefined
+): { movedOut: LiveEntry[]; stayed: LiveEntry[] } {
+	const none = { movedOut: [], stayed: [] };
+	if (!oldEntries?.length || !newEntries?.length) return none;
 	const shown = new Set(newEntries.map((entry) => entry.key));
 	const known = new Set(oldEntries.map((entry) => entry.key));
 	const firstGone = oldEntries.findIndex((entry) => !shown.has(entry.key));
-	if (firstGone <= 0) return []; // nothing left the page, or nothing of it stayed
-	const gone = oldEntries.slice(firstGone);
-	if (gone.some((entry) => shown.has(entry.key))) return []; // removed from the middle: not the window
-	if (!newEntries.some((entry) => !known.has(entry.key))) return []; // the page did not grow
-	return gone;
+	if (firstGone <= 0) return none; // nothing left the page, or nothing of it stayed
+	const stayed = oldEntries.slice(0, firstGone);
+	const movedOut = oldEntries.slice(firstGone);
+	if (movedOut.some((entry) => shown.has(entry.key))) return none; // removed from the middle: not the window
+	if (known.has(newEntries[0].key)) return none; // no new entry on top: not a page that grows from the top
+	const stillShown = newEntries.filter((entry) => known.has(entry.key));
+	if (stillShown.some((entry, index) => entry.key !== stayed[index].key)) return none; // reordered
+	return { movedOut, stayed };
 }

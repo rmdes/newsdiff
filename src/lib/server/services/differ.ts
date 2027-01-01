@@ -395,7 +395,7 @@ export function isBoring(oldText: string, newText: string, options: { ticking?: 
  * services/live-entries). Without them, lines missing from the end read as
  * removed: the text has no mark between entries to tell the two apart.
  */
-export function isPureAddition(oldText: string, newText: string, movedOut: readonly LiveEntry[] = []): boolean {
+export function isPureAddition(oldText: string, newText: string, window: { movedOut: readonly LiveEntry[]; stayed: readonly LiveEntry[] } = { movedOut: [], stayed: [] }): boolean {
 	// Only used for live blogs, which tick.
 	const o = normalizeForCompare(oldText, true);
 	const n = normalizeForCompare(newText, true);
@@ -408,7 +408,8 @@ export function isPureAddition(oldText: string, newText: string, movedOut: reado
 			.filter((line) => line.replace(PUNCTUATION, '').replace(/\|/g, '') !== '');
 	const oldLines = lines(oldText);
 	const newLines = lines(newText);
-	const movedOutFrom = startOfMovedOut(oldLines, lines(movedOut[0]?.text ?? '').join(' '));
+	const asLine = (entry: LiveEntry) => lines(entry.text).join(' ');
+	const movedOutFrom = window.movedOut.length ? startOfMovedOut(oldLines, asLine(window.movedOut[0]), window.stayed.map(asLine)) : -1;
 	let at = 0;
 	return oldLines.every((line, index) => {
 		const found = newLines.indexOf(line, at);
@@ -426,22 +427,42 @@ const ENTRY_HEAD_LOOKBACK = 4;
 const ENTRY_HEAD_MIN_LENGTH = 8;
 
 /**
- * Where the text of an entry begins among the page's lines, or -1. The entry's
- * headline may also stand in a "key events" list near the top: its last
- * substantial line is found first, then the lines of the entry just above it.
+ * Where the first entry that moved out begins among the old page's lines, or
+ * -1 when that cannot be established. It is established only when the entries
+ * that stayed are found on the page above that point and none of their lines
+ * below it: then what lies below belongs to entries that left.
+ *
+ * The entry's headline may also stand in a "key events" list near the top: its
+ * last substantial line is found first, then the lines of the entry above it.
  */
-function startOfMovedOut(pageLines: string[], entryText: string): number {
-	if (!entryText) return -1;
-	const isOfEntry = (line: string) => entryText.includes(line.slice(0, ENTRY_PROBE_LENGTH));
+function startOfMovedOut(pageLines: string[], entryText: string, stayedTexts: string[]): number {
+	const isIn = (text: string, line: string) => text.includes(line.slice(0, ENTRY_PROBE_LENGTH));
+	const isOfStayed = (line: string) => stayedTexts.some((text) => isIn(text, line));
+	const isOfEntry = (line: string) => isIn(entryText, line) && !isOfStayed(line);
+	const lastLineOf = (text: string) => pageLines.findLastIndex((line) => line.length >= ENTRY_ANCHOR_MIN_LENGTH && isIn(text, line));
+
 	let start = pageLines.findLastIndex((line) => line.length >= ENTRY_ANCHOR_MIN_LENGTH && isOfEntry(line));
+	if (start < 0) return -1;
 	while (start > 0 && isOfEntry(pageLines[start - 1])) start--;
 	// A line the page adds inside the entry ("published at 13:02") stops the
 	// walk short of the headline: the line the entry's text opens with is its start.
 	for (let back = 1; back <= ENTRY_HEAD_LOOKBACK && start - back >= 0; back++) {
 		const line = pageLines[start - back];
-		if (line.length >= ENTRY_HEAD_MIN_LENGTH && entryText.startsWith(line.slice(0, ENTRY_PROBE_LENGTH))) return start - back;
+		if (isOfStayed(line)) break;
+		if (line.length >= ENTRY_HEAD_MIN_LENGTH && entryText.startsWith(line.slice(0, ENTRY_PROBE_LENGTH))) {
+			start -= back;
+			break;
+		}
 	}
-	return start;
+	// What lies below must belong to nothing still shown. No line from there on
+	// may be of an entry that stayed, and the entries that stayed must be found
+	// above: all of those found, and at least half of them (an entry made of a
+	// picture or an embed has no line to find). A page kept oldest first, or a
+	// list that does not match the page, fails one of these.
+	if (pageLines.slice(start).some(isOfStayed)) return -1;
+	const found = stayedTexts.map(lastLineOf).filter((last) => last >= 0);
+	const isAllAbove = found.every((last) => last < start) && found.length > 0 && found.length * 2 >= stayedTexts.length;
+	return isAllAbove ? start : -1;
 }
 
 /**
