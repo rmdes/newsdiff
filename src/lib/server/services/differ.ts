@@ -382,35 +382,24 @@ export function isBoring(oldText: string, newText: string, options: { ticking?: 
 }
 
 /**
- * True when newText only ADDS to oldText — every previously-published character
- * is still present, with new text inserted (prepend or append). Comparison runs
- * on time-stripped/normalized text so ticking relative timers on older entries
- * (common in live blogs) don't defeat detection. An edit or deletion of existing
- * text returns false.
+ * True when a live blog only GREW: every line already published is still
+ * there, unchanged and in the same order, and whole new lines were added. An
+ * entry is added in several places at once (its headline in the "key events"
+ * list, its text in the body), so lines are compared, not positions. Timers
+ * ticking on older entries are left out of the comparison.
+ *
+ * Words inserted into a published line are an edit, not growth.
  */
+// ponytail: entries that move to an older page as new ones arrive read as
+// removed, so such a change is shown. The text has no mark between entries to
+// tell that from a deletion; it needs the page's own list of entries
+// (LiveBlogPosting.liveBlogUpdate) stored per version.
 export function isPureAddition(oldText: string, newText: string): boolean {
 	// Only used for live blogs, which tick.
 	const o = normalizeForCompare(oldText, true);
 	const n = normalizeForCompare(newText, true);
 	if (o.length === 0 || o === n) return true;
 
-	let start = 0;
-	while (start < o.length && start < n.length && o[start] === n[start]) start++;
-
-	let oEnd = o.length;
-	let nEnd = n.length;
-	while (oEnd > start && nEnd > start && o[oEnd - 1] === n[nEnd - 1]) {
-		oEnd--;
-		nEnd--;
-	}
-
-	// If nothing of OLD remains between the shared prefix and suffix, only new
-	// text was inserted — a pure addition.
-	if (o.slice(start, oEnd).trim().length === 0) return true;
-
-	// A live blog adds one entry in several places at once (its headline in the
-	// "key events" list, its text in the body). Still a pure addition when every
-	// published line is there, unchanged and in the same order.
 	const lines = (text: string) =>
 		stripTime(text, true)
 			.split('\n')

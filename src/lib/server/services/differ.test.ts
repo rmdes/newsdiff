@@ -60,8 +60,8 @@ describe('evaluateChange', () => {
 
 	it('marks a live-blog pure append as boring', () => {
 		const r = evaluateChange(
-			'', 'Entry one. Entry two.',
-			'', 'Entry one. Entry two. Entry three.',
+			'', 'Entry one.\n\nEntry two.',
+			'', 'Entry one.\n\nEntry two.\n\nEntry three.',
 			{ isLiveBlog: true }
 		);
 		expect(r.isBoring).toBe(true);
@@ -69,8 +69,8 @@ describe('evaluateChange', () => {
 
 	it('marks a live-blog append-with-ticking-timers as boring', () => {
 		const r = evaluateChange(
-			'', 'DRS enabled 18m ago. Lights out 1h ago.',
-			'', 'Crash 2m ago. DRS enabled 27m ago. Lights out 2h ago.',
+			'', '18m ago\n\nDRS enabled.\n\n1h ago\n\nLights out.',
+			'', '2m ago\n\nCrash.\n\n27m ago\n\nDRS enabled.\n\n2h ago\n\nLights out.',
 			{ isLiveBlog: true }
 		);
 		expect(r.isBoring).toBe(true);
@@ -499,10 +499,16 @@ describe('isBoring — real edits that look like timestamps', () => {
 
 describe('isPureAddition', () => {
 	it('true for a pure append', () => {
-		expect(isPureAddition('Entry one. Entry two.', 'Entry one. Entry two. Entry three.')).toBe(true);
+		expect(isPureAddition('Entry one.\n\nEntry two.', 'Entry one.\n\nEntry two.\n\nEntry three.')).toBe(true);
 	});
 	it('true for a pure prepend (reverse-chron live blog)', () => {
-		expect(isPureAddition('Entry one. Entry two.', 'Entry zero. Entry one. Entry two.')).toBe(true);
+		expect(isPureAddition('Entry one.\n\nEntry two.', 'Entry zero.\n\nEntry one.\n\nEntry two.')).toBe(true);
+	});
+	it('false when words are added to an entry already published', () => {
+		const old = 'Snowden’s Saint Pierre beat the favourite.\n\nPreamble.';
+		expect(isPureAddition(old, 'Snowden’s Saint Pierre beat the favourite in the Challow Hurdle.\n\nPreamble.')).toBe(false);
+		expect(isPureAddition(old, 'Snowden’s Saint Pierre beat the favourite. He is unbeaten.\n\nPreamble.')).toBe(false);
+		expect(evaluateChange('T', old, 'T', 'Snowden’s Saint Pierre beat the favourite in the Challow Hurdle.\n\nPreamble.', { isLiveBlog: true }).isBoring).toBe(false);
 	});
 	it('false when an existing entry is edited', () => {
 		expect(isPureAddition('DRS enabled. Lights out.', 'DRS disabled. Lights out.')).toBe(false);
@@ -515,8 +521,8 @@ describe('isPureAddition', () => {
 		expect(isPureAddition('', 'brand new content')).toBe(true);
 	});
 	it('true for a prepend even when older entries’ timers ticked', () => {
-		const old = 'DRS enabled 18m ago. Lights out 1h ago.';
-		const new_ = 'Crash at turn 1 2m ago. DRS enabled 27m ago. Lights out 2h ago.';
+		const old = '18m ago\n\nDRS enabled.\n\n1h ago\n\nLights out.';
+		const new_ = '2m ago\n\nCrash at turn 1.\n\n27m ago\n\nDRS enabled.\n\n2h ago\n\nLights out.';
 		expect(isPureAddition(old, new_)).toBe(true);
 	});
 	it('false for an edit even when timers also ticked', () => {
