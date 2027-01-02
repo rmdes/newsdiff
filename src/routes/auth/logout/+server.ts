@@ -1,13 +1,10 @@
 import type { RequestHandler } from './$types';
-import { redirect } from '@sveltejs/kit';
 import { clearSessionCookie } from '$lib/server/auth';
 
-export const GET: RequestHandler = async () => {
+// POST only: a link on another site must not be able to sign an admin out.
+export const POST: RequestHandler = async () => {
 	return new Response(null, {
-		status: 302,
-		headers: {
-			'Location': '/',
-			'Set-Cookie': clearSessionCookie()
-		}
+		status: 303,
+		headers: { Location: '/', 'Set-Cookie': clearSessionCookie() }
 	});
 };

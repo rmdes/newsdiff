@@ -48,9 +48,9 @@ npm run corpus:replay    # Replay two rounds through extractor + differ + filter
 
 ## Test Coverage
 
-378 tests across 17 files. Run with `npm test`.
+390 tests across 17 files. Run with `npm test`.
 
-Covered modules: `differ` (202), `extractor` (34), `websub` (21), `auth` (13), `feed-parser` (10), `atom-builder` (7), `bluesky` (5), `schema` (5), `thread` (6), `rate-limit` (6), `card-generator` (6), `recheck` (4), `furniture` (16), `time-marks` (22), `startup` (4), `sitemap` (11), `live-entries` (6).
+Covered modules: `differ` (202), `extractor` (34), `websub` (21), `auth` (25), `feed-parser` (10), `atom-builder` (7), `bluesky` (5), `schema` (5), `thread` (6), `rate-limit` (6), `card-generator` (6), `recheck` (4), `furniture` (16), `time-marks` (22), `startup` (4), `sitemap` (11), `live-entries` (6).
 
 **Corpus** (`scripts/corpus/`, see its README): the noise filter, furniture rule and extractor are judged against a local collection of real pages from ~60 outlets worldwide, not against one instance's feeds. Run `corpus:replay` before and after changing any of them; a real edit hidden is a bug.
 
@@ -63,7 +63,7 @@ Not unit-tested (integration): `feed-poller`, `syndicator`, `bot/index.ts` — t
 Two targets, both run the web app and the ActivityPub bot as **separate processes** sharing Redis and the config directory:
 
 - **Cloudron** (`rmdes/cloudron-newsdiff`, app as a git submodule): `start.sh`, `CloudronManifest.json`, nginx config and the Cloudron Dockerfile live there. Admin pages are protected by the OIDC addon.
-- **Docker Compose** (`rmdes/newsdiff-deploy`): `app` and `bot` are separate containers. There is no OIDC; admin pages need `ADMIN_PASSWORD` (HTTP Basic auth) and are disabled without it.
+- **Docker Compose** (`rmdes/newsdiff-deploy`): `app` and `bot` are separate containers. Admin pages need the operator's own OIDC provider (`OIDC_*` plus `OIDC_ALLOWED_EMAILS`) or `ADMIN_PASSWORD` (HTTP Basic auth), and are disabled without either.
 
 ## Project Structure
 

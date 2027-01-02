@@ -50,6 +50,11 @@
 			<a href="/about" data-sveltekit-preload-data="hover">About</a>
 			<a href="/feeds" data-sveltekit-reload>Feeds</a>
 			<a href="/bot/profile" data-sveltekit-reload>Bot</a>
+			{#if data.user}
+				<form method="POST" action="/auth/logout" class="sign-out">
+					<button type="submit" title="Signed in as {data.user.name || data.user.email}">Sign out</button>
+				</form>
+			{/if}
 		</nav>
 	</div>
 </header>
@@ -114,7 +119,9 @@
 	.logo-img { width: 36px; height: 36px; border-radius: 6px; }
 	.nav-links { display: flex; gap: 1.25rem; }
 	.nav-links a { color: var(--color-muted); text-decoration: none; font-size: 1rem; }
-	.nav-links a:hover { color: var(--color-primary); }
+	.nav-links a:hover, .sign-out button:hover { color: var(--color-primary); }
+	.nav-links { align-items: baseline; }
+	.sign-out button { background: none; border: 0; padding: 0; font: inherit; font-size: 1rem; color: var(--color-muted); cursor: pointer; }
 
 	footer { margin-top: 3rem; padding: 1.5rem 0; border-top: 1px solid var(--color-border); font-size: 0.8rem; color: var(--color-muted); text-align: center; }
 	footer a { color: var(--color-primary); text-decoration: none; }
